@@ -14,15 +14,25 @@ public sealed class QwenImageLatentCodec : VaeLatentCodec
 {
     public override LatentSpace Latent => Wan22Vae.Latent;
 
-    /// <summary>The single-frame graph wants copies at single precision, so
-    /// the mapping closes here.</summary>
+    /// <summary>The single-frame graph's tensors at single precision. A
+    /// tensor the file already stores that way is a window onto the mapping
+    /// rather than a copy, so the mapping goes back with them and stays open
+    /// until they are uploaded.</summary>
     protected override (IDisposable? Mapping, Dictionary<string, HostTensor> Parameters) LoadVae(
         GenerationOptions options)
     {
-        using var weights = new QwenImageWeights(options.CheckpointPath,
+        var weights = new QwenImageWeights(options.CheckpointPath,
             vaePath: options.ComponentPath(QwenImageFamily.VaeComponent.Id)
                 ?? throw new ArgumentException("Qwen-Image needs its VAE file"));
-        return (null, weights.LoadVae());
+        try
+        {
+            return (weights, weights.LoadVae());
+        }
+        catch
+        {
+            weights.Dispose();
+            throw;
+        }
     }
 
     protected override ModelBuilder BuildEncoder(DmlDevice device,

@@ -13,15 +13,25 @@ public sealed class AnimaLatentCodec : VaeLatentCodec
 {
     public override LatentSpace Latent => WanVae.Latent;
 
-    /// <summary>The single-frame graph wants copies at single precision, so
-    /// the mapping closes here.</summary>
+    /// <summary>The single-frame graph's tensors at single precision. A
+    /// tensor the file already stores that way is a window onto the mapping
+    /// rather than a copy, so the mapping goes back with them and stays open
+    /// until they are uploaded.</summary>
     protected override (IDisposable? Mapping, Dictionary<string, HostTensor> Parameters) LoadVae(
         GenerationOptions options)
     {
-        using var weights = new AnimaWeights(options.CheckpointPath,
+        var weights = new AnimaWeights(options.CheckpointPath,
             vaePath: options.ComponentPath(AnimaFamily.VaeComponent.Id)
                 ?? throw new ArgumentException("Anima needs its VAE file"));
-        return (null, weights.LoadVae());
+        try
+        {
+            return (weights, weights.LoadVae());
+        }
+        catch
+        {
+            weights.Dispose();
+            throw;
+        }
     }
 
     protected override ModelBuilder BuildEncoder(DmlDevice device,
