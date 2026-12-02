@@ -294,6 +294,18 @@ public static class CpuMath
         }
     }
 
+    /// <summary>GELU's tanh approximation, 0.5·x·(1 + tanh(√(2/π)·(x +
+    /// 0.044715·x³))) — torch's <c>approximate="tanh"</c>, which Flux-style
+    /// time and text embedders use.</summary>
+    public static void GeluTanh(float[] x, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            float v = x[i];
+            x[i] = 0.5f * v * (1.0f + MathF.Tanh(0.7978845608f * (v + 0.044715f * v * v * v)));
+        }
+    }
+
     /// <summary>Abramowitz and Stegun 7.1.26 — maximum error 1.5e-7, which is
     /// float32's own resolution.</summary>
     private static float Erf(float x)

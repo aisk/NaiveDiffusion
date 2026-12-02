@@ -1,4 +1,5 @@
 using NaiveDiffusion.Models.Anima;
+using NaiveDiffusion.Models.Krea2;
 using NaiveDiffusion.Models.QwenImage;
 using NaiveDiffusion.Models.Sdxl;
 using NaiveDiffusion.Weights;
@@ -24,8 +25,9 @@ namespace NaiveDiffusion.Models;
 /// baked into a library exception.</summary>
 public static class CheckpointInspector
 {
-    /// <summary>What the file is. <see cref="SdxlBase"/>, <see cref="Anima"/>
-    /// and <see cref="QwenImage"/> are the kinds a family here runs.</summary>
+    /// <summary>What the file is. <see cref="SdxlBase"/>, <see cref="Anima"/>,
+    /// <see cref="QwenImage"/> and <see cref="Krea2"/> are the kinds a family
+    /// here runs.</summary>
     public enum CheckpointKind
     {
         /// <summary>An SDXL 1.0 base checkpoint, run by the SDXL family.</summary>
@@ -38,6 +40,10 @@ public static class CheckpointInspector
         /// <summary>A Qwen-Image 2.1 transformer, run by the Qwen-Image
         /// family with its two other files.</summary>
         QwenImage,
+
+        /// <summary>A Krea 2 transformer with its text fusion, run by the
+        /// Krea 2 family with its two other files.</summary>
+        Krea2,
 
         /// <summary>The SDXL refiner, which carries only the bigG tower and is a
         /// different pipeline.</summary>
@@ -224,6 +230,10 @@ public static class CheckpointInspector
         {
             return CheckpointKind.QwenImage;
         }
+        if (Krea2Checkpoint.IsKrea2(file))
+        {
+            return CheckpointKind.Krea2;
+        }
         if (IsDiffusionTransformer(file))
         {
             return CheckpointKind.MmDit;
@@ -296,16 +306,17 @@ public static class CheckpointInspector
             {
                 CheckpointKind.Anima => "an Anima transformer",
                 CheckpointKind.QwenImage => "a Qwen-Image 2.1 transformer",
+                CheckpointKind.Krea2 => "a Krea 2 transformer",
                 CheckpointKind.SdxlRefiner =>
                     "this is the SDXL refiner, which carries only the bigG text encoder; " +
                     "pick an SDXL base checkpoint",
                 CheckpointKind.StableDiffusion1 =>
-                    "this is a Stable Diffusion 1.x checkpoint; this library runs SDXL, Anima and Qwen-Image 2.1",
+                    "this is a Stable Diffusion 1.x checkpoint; this library runs SDXL, Anima, Qwen-Image 2.1 and Krea 2",
                 CheckpointKind.StableDiffusion2 =>
-                    "this is a Stable Diffusion 2.x checkpoint; this library runs SDXL, Anima and Qwen-Image 2.1",
+                    "this is a Stable Diffusion 2.x checkpoint; this library runs SDXL, Anima, Qwen-Image 2.1 and Krea 2",
                 CheckpointKind.MmDit =>
                     "this is an SD3 or Flux checkpoint, a diffusion transformer this library " +
-                    "does not run; this library runs SDXL, Anima and Qwen-Image 2.1",
+                    "does not run; this library runs SDXL, Anima, Qwen-Image 2.1 and Krea 2",
                 CheckpointKind.Lora =>
                     "this is a LoRA, not a checkpoint; pick the checkpoint it was " +
                     "trained against",
@@ -313,11 +324,11 @@ public static class CheckpointInspector
                     "this is a ControlNet, not a checkpoint; pick a checkpoint",
                 CheckpointKind.VaeOnly =>
                     "this file holds only a VAE, with no diffusion model; pick a " +
-                    "single-file SDXL checkpoint, an Anima or a Qwen-Image 2.1 transformer",
+                    "single-file SDXL checkpoint, an Anima, a Qwen-Image 2.1 or a Krea 2 transformer",
                 CheckpointKind.Embedding =>
                     "this is a textual-inversion embedding, not a checkpoint",
                 _ => "no model.diffusion_model.* tensors - not a single-file SDXL " +
-                     "checkpoint, an Anima or a Qwen-Image 2.1 transformer",
+                     "checkpoint, an Anima, a Qwen-Image 2.1 or a Krea 2 transformer",
             };
         }
         return "this SDXL checkpoint is missing " + NameParts(report.Missing) +

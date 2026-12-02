@@ -80,13 +80,6 @@ public static class QwenImageCheckpoint
             : throw new InvalidDataException("the text norm has an unexpected shape");
     }
 
-    /// <summary>Whether a file holds a Qwen3-VL: a Qwen3 language model
-    /// (<see cref="SafetensorsInspector.IsQwen3TextEncoder"/>) with the
-    /// vision tower beside it. A plain Qwen3-8B has the width and not the
-    /// tower, and reads a prompt into other numbers.</summary>
-    public static bool IsQwen3Vl(SafetensorsFile file) =>
-        IsQwen3TextEncoder(file) && Has(file, "model.visual.patch_embed.proj.weight");
-
     /// <summary>Whether a file holds the Qwen3-VL-8B the transformer was
     /// trained against: a Qwen3-VL 4096 wide.</summary>
     public static bool IsTextEncoder(SafetensorsFile file) =>

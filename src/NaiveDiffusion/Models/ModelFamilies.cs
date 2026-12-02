@@ -1,6 +1,7 @@
 using NaiveDiffusion.Dml;
 using NaiveDiffusion.Images;
 using NaiveDiffusion.Models.Anima;
+using NaiveDiffusion.Models.Krea2;
 using NaiveDiffusion.Models.QwenImage;
 using NaiveDiffusion.Models.Sdxl;
 using NaiveDiffusion.Pipeline;
@@ -17,7 +18,10 @@ namespace NaiveDiffusion.Models;
 public static class ModelFamilies
 {
     public static readonly IReadOnlyList<IModelFamily> All =
-        new IModelFamily[] { SdxlFamily.Instance, AnimaFamily.Instance, QwenImageFamily.Instance };
+        new IModelFamily[]
+        {
+            SdxlFamily.Instance, AnimaFamily.Instance, QwenImageFamily.Instance, Krea2Family.Instance,
+        };
 
     private static readonly Dictionary<IModelFamily, GenerationPipeline> Pipelines =
         All.ToDictionary(family => family, family => new GenerationPipeline(family));

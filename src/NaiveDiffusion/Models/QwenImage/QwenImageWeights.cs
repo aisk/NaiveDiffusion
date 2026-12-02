@@ -43,13 +43,7 @@ public sealed class QwenImageWeights : SplitWeights
         {
             throw new InvalidDataException($"{TextEncoderPath}: not the Qwen3-VL-8B text encoder");
         }
-        Dictionary<string, HostTensor> tensors = TextEncoderFile.ReadPrefix("model.");
-        foreach (string name in tensors.Keys.Where(name =>
-                     name.StartsWith("visual.", StringComparison.Ordinal)).ToArray())
-        {
-            tensors.Remove(name);
-        }
-        tensors = tensors.ToDictionary(pair => "model." + pair.Key, pair => pair.Value);
+        Dictionary<string, HostTensor> tensors = SafetensorsInspector.ReadQwen3LanguageModel(TextEncoderFile);
         if (loras is { Count: > 0 })
         {
             LoraMerge.Apply(tensors, QwenImageLoras.Layout, QwenImageLoras.TextEncoder, loras,

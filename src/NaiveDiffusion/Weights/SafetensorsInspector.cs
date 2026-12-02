@@ -1,3 +1,5 @@
+using NaiveDiffusion.Tensors;
+
 namespace NaiveDiffusion.Weights;
 
 /// <summary>What a .safetensors header says about the file, independent of
@@ -82,19 +84,54 @@ public static class SafetensorsInspector
             ? shape[1]
             : 0;
 
+    /// <summary>Where a Qwen3 language model's tensors sit: <c>model.</c>,
+    /// as a plain Qwen3 and Comfy-Org's Qwen3-VL-8B have them, or
+    /// <c>model.language_model.</c>, as transformers saves a Qwen3-VL (the
+    /// 4B Krea 2 reads with). Null for a file that holds none: the token
+    /// embedding and the per-head query norm Qwen3 has and Qwen2 does not.</summary>
+    public static string? Qwen3Prefix(SafetensorsFile file)
+    {
+        foreach (string prefix in new[] { "model.", "model.language_model." })
+        {
+            if (Has(file, prefix + "embed_tokens.weight") && Has(file, prefix + "layers.0.self_attn.q_norm.weight"))
+            {
+                return prefix;
+            }
+        }
+        return null;
+    }
+
     /// <summary>A Qwen3 language model under transformers' names, with or
-    /// without a vision tower beside it: the token embedding and the
-    /// per-head query norm Qwen3 has and Qwen2 does not.</summary>
-    public static bool IsQwen3TextEncoder(SafetensorsFile file) =>
-        Has(file, "model.embed_tokens.weight")
-        && Has(file, "model.layers.0.self_attn.q_norm.weight");
+    /// without a vision tower beside it (see <see cref="Qwen3Prefix"/>).</summary>
+    public static bool IsQwen3TextEncoder(SafetensorsFile file) => Qwen3Prefix(file) is not null;
+
+    /// <summary>Whether a file holds a Qwen3-VL: a Qwen3 language model
+    /// with the vision tower beside it. A plain Qwen3 of the same width has
+    /// no tower and was trained apart from it, so it reads a prompt into
+    /// other numbers.</summary>
+    public static bool IsQwen3Vl(SafetensorsFile file) =>
+        IsQwen3TextEncoder(file) && Has(file, "model.visual.patch_embed.proj.weight");
 
     /// <summary>The embedding width of a Llama-shaped text encoder, 0 for a
     /// file that is not one.</summary>
     public static int TextEncoderWidth(SafetensorsFile file) =>
-        file.TryGetInfo("model.embed_tokens.weight", out _, out int[] embed) && embed.Length == 2
+        file.TryGetInfo((Qwen3Prefix(file) ?? "model.") + "embed_tokens.weight", out _, out int[] embed)
+        && embed.Length == 2
             ? embed[1]
             : 0;
+
+    /// <summary>A Qwen3 language model's tensors under the names the CPU
+    /// forward reads (<c>model.embed_tokens.weight</c>,
+    /// <c>model.layers.N.…</c>, <c>model.norm.weight</c>) wherever the file
+    /// keeps them; a vision tower and an output head are left in the file.</summary>
+    public static Dictionary<string, HostTensor> ReadQwen3LanguageModel(SafetensorsFile file)
+    {
+        string prefix = Qwen3Prefix(file) ?? throw new InvalidDataException("not a Qwen3 language model");
+        return file.ReadPrefix(prefix)
+            .Where(pair => !pair.Key.StartsWith("visual.", StringComparison.Ordinal)
+                           && !pair.Key.StartsWith("language_model.", StringComparison.Ordinal))
+            .ToDictionary(pair => "model." + pair.Key, pair => pair.Value);
+    }
 
     /// <summary>Whether the model predicts velocity rather than noise. Both
     /// signals are conventions rather than anything the format guarantees: the

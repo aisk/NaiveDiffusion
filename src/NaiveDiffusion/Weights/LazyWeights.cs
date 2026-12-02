@@ -59,6 +59,15 @@ public sealed class LazyWeights : IReadOnlyDictionary<string, HostTensor>, IDisp
         return _patches is not null && _patches.Touches(key) ? _patches.Apply(key, stored) : stored;
     }
 
+    /// <summary>The shape of the weight called <paramref name="key"/>,
+    /// without merging or converting it when <paramref name="parameters"/>
+    /// are lazy: a graph builder that only wants a model's widths should not
+    /// pay for a whole weight to read them.</summary>
+    public static int[] ShapeOf(IReadOnlyDictionary<string, HostTensor> parameters, string key) =>
+        parameters is LazyWeights lazy
+            ? lazy._stored.TryGetValue(key, out HostTensor? stored) ? stored.Shape : throw new KeyNotFoundException(key)
+            : parameters[key].Shape;
+
     public bool ContainsKey(string key) => _stored.ContainsKey(key);
 
     public IEnumerable<string> Keys => _stored.Keys;

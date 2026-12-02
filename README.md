@@ -4,11 +4,12 @@
 
 Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see.
 
-It runs three families of models.
+It runs four families of models.
 
 - **SDXL**, Illustrious, NoobAI, Pony and v-pred included, from one checkpoint with an optional VAE
 - **Anima**, from its DiT, the Qwen3-0.6B text encoder and the Qwen-Image VAE
 - **Qwen-Image 2.1**, from its DiT, the Qwen3-VL-8B text encoder and the 2.1 VAE
+- **Krea 2**, from its DiT, the Qwen3-VL-4B text encoder and the same VAE as Anima
 
 There is also image-to-image, LoRA, tiled VAE, int8 weights, and streaming the weights from system memory when they don't fit on the card.
 
@@ -57,7 +58,7 @@ image.SavePng("frieren.png");
 
 The result is packed RGB pixels in `image.Rgb24`. `ToPng()` gives the encoded bytes, `ToBgra32()` and `ToRgba32()` give the layouts WriteableBitmap, WPF, System.Drawing and most image libraries take.
 
-Qwen-Image and Anima keep the text encoder and the VAE in files of their own, named through `Components`. An SDXL checkpoint has everything in one file.
+Anima, Qwen-Image and Krea 2 keep the text encoder and the VAE in files of their own, named through `Components`. An SDXL checkpoint has everything in one file.
 
 ```csharp
 var image = ModelFamilies.Generate(device, new GenerationOptions
@@ -72,7 +73,7 @@ var image = ModelFamilies.Generate(device, new GenerationOptions
 });
 ```
 
-A LoRA is folded into the weights before they are uploaded, at any strength, and several can be stacked. All three families take them, under the names kohya, ai-toolkit, diffusers, DiffSynth and ComfyUI write. LoHa, LoKr and DoRA are refused.
+A LoRA is folded into the weights before they are uploaded, at any strength, and several can be stacked. All four families take them, under the names kohya, ai-toolkit, diffusers, DiffSynth and ComfyUI write. LoHa, LoKr and DoRA are refused.
 
 ```csharp
 Loras = new[] { new LoraSpec("turbo8_lora.safetensors", 1f) },
@@ -103,8 +104,10 @@ Measured on a Radeon RX 6800 (16 GB) with an 8-core Ryzen, at 1024×1024. VRAM i
 | Qwen-Image 2.1 | same, `--compute fp32` | 12.6 s | 410 s | 12.4 GiB |
 | Qwen-Image 2.1 | same, `--weights int8` | 10.4 s | 355 s | 8.5 GiB |
 | Qwen-Image 2.1 with the Turbo8 LoRA | 8 steps, guidance 1 | 10.4 s | 176 s | 11.1 GiB |
+| Krea 2 Turbo | 8 steps, guidance 1 | 17.1 s | 276 s | 11.1 GiB |
+| Krea 2 Turbo | same, `--weights int8` | 16.9 s | 270 s | 10.9 GiB |
 
-Guidance 1 runs the model once per step, anything above runs it twice. The two transformers compute their blocks at half precision unless `--compute fp32` asks for single, which is what ComfyUI computes at and costs about a fifth more time. SDXL's UNet is half precision throughout. The Qwen-Image rows use `--denoiser-vram auto`, which streams the part of its 13.5 GiB of weights that doesn't fit. Decoding a Qwen-Image picture takes 8.5 GiB on its own, the other two stay under 2 GiB.
+Guidance 1 runs the model once per step, anything above runs it twice. The three transformers compute their blocks at half precision unless `--compute fp32` asks for single, which is what ComfyUI computes at and costs about a fifth more time. SDXL's UNet is half precision throughout. The Qwen-Image rows use `--denoiser-vram auto`, which streams the part of its 13.5 GiB of weights that doesn't fit. So do the Krea 2 rows, where 23.7 GiB of weights leave 15 GiB in system memory, or 4 GiB with int8. Streaming that much needs about 32 GB of RAM, so on a machine with less use int8. Decoding a Qwen-Image picture takes 8.5 GiB on its own, the other two stay under 2 GiB.
 
 On a smaller card the SDXL UNet can keep part of its weights in system memory and stream them every step, or store them as int8. Streaming gives the same image bit for bit, int8 changes fine detail.
 

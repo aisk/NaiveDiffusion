@@ -86,6 +86,29 @@ public static class Layers
     /// <summary>x * sigmoid(x), the activation the VAE calls "swish".</summary>
     public static DmlExpression Silu(DmlExpression x) => DmlOps.ActivationSwish(x);
 
+    /// <summary>The tanh approximation of GELU,
+    /// x · σ(2·√(2/π)·(x + 0.044715·x³)) — the same function as
+    /// 0.5·x·(1 + tanh(…)), in the operators there are.</summary>
+    public static DmlExpression GeluTanh(DmlExpression x)
+    {
+        const float scale = 2f * 0.7978845608f;
+        DmlExpression cubic = x * x * x * 0.044715f + x;
+        return x * DmlOps.ActivationSigmoid(cubic * scale);
+    }
+
+    /// <summary>The <paramref name="size"/> entries of
+    /// <paramref name="axis"/> from <paramref name="offset"/>, the other
+    /// axes whole.</summary>
+    public static DmlExpression Slice(DmlExpression x, int axis, int offset, int size)
+    {
+        var offsets = new int[x.Shape.Length];
+        int[] sizes = x.Shape.Select(extent => (int)extent).ToArray();
+        var strides = Enumerable.Repeat(1, x.Shape.Length).ToArray();
+        offsets[axis] = offset;
+        sizes[axis] = size;
+        return DmlOps.Slice(x, offsets, sizes, strides);
+    }
+
     /// <summary>The precision the layers' constants take: the activation's.
     /// A model stores its weights at one width and computes at another only
     /// when it says so (<see cref="Linear"/> widens in the graph), but the

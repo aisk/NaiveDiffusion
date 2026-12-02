@@ -1,5 +1,6 @@
 using NaiveDiffusion.Models;
 using NaiveDiffusion.Models.Anima;
+using NaiveDiffusion.Models.Krea2;
 using NaiveDiffusion.Models.QwenImage;
 using NaiveDiffusion.Models.Sdxl;
 using NaiveDiffusion.Pipeline;
@@ -11,7 +12,7 @@ namespace NaiveDiffusion.Tests;
 /// <summary>Which family a file belongs to, from hand-written safetensors
 /// headers the way <see cref="CheckpointInspectorTests"/> writes them: an
 /// Anima transformer under either prefix, a Qwen-Image 2.1 transformer
-/// under either of its own, their text encoders and VAEs — which each
+/// and a Krea 2 transformer under either of their own, their text encoders and VAEs — which each
 /// family takes only its own of — and the files that are none of those.</summary>
 public class ModelFamiliesTests
 {
@@ -73,6 +74,61 @@ public class ModelFamiliesTests
         Assert.That(report.Kind, Is.EqualTo(CheckpointInspector.CheckpointKind.QwenImage));
         Assert.That(report.UnsupportedDataType, Is.EqualTo("F8_E4M3"));
         Assert.That(CheckpointInspector.Explain(report), Does.Contain("quantized"));
+    }
+
+    [TestCase("")]
+    [TestCase("model.diffusion_model.")]
+    public void AKrea2TransformerIsRecognizedUnderEitherPrefix(string prefix)
+    {
+        string path = Write("krea2", FakeSafetensors.Krea2Dit(prefix));
+        Assert.That(ModelFamilies.Identify(path, out CheckpointInspector.CheckpointReport report),
+            Is.SameAs(Krea2Family.Instance));
+        Assert.That(report.Kind, Is.EqualTo(CheckpointInspector.CheckpointKind.Krea2));
+        using var file = new SafetensorsFile(path);
+        Assert.That(Krea2Checkpoint.DitPrefix(file), Is.EqualTo(prefix));
+        Assert.That(Krea2Checkpoint.ContextShape(file), Is.EqualTo((12, 2560)));
+    }
+
+    [Test]
+    public void AnFp8Krea2IsTurnedAway()
+    {
+        string path = Write("krea8", FakeSafetensors.Krea2Dit().Select(t => t with { DataType = "F8_E4M3" }));
+        Assert.That(ModelFamilies.Identify(path, out CheckpointInspector.CheckpointReport report), Is.Null);
+        Assert.That(report.Kind, Is.EqualTo(CheckpointInspector.CheckpointKind.Krea2));
+        Assert.That(report.UnsupportedDataType, Is.EqualTo("F8_E4M3"));
+    }
+
+    /// <summary>Krea 2 takes Qwen3-VL-4B and Wan 2.1's VAE — Anima's VAE
+    /// file — and turns away the other families' encoders and Qwen-Image's
+    /// VAE.</summary>
+    [Test]
+    public void Krea2sComponentsAreToldApart()
+    {
+        Krea2Family krea = Krea2Family.Instance;
+        string vl4b = Write("qwen3vl4b", FakeSafetensors.Qwen3VlTextEncoder(width: 2560,
+            languageModel: "model.language_model."));
+        string folded4b = Write("qwen3vl4bfolded", FakeSafetensors.Qwen3VlTextEncoder(width: 2560));
+        string vl8b = Write("qwen3vl8b", FakeSafetensors.Qwen3VlTextEncoder());
+        string plain4b = Write("qwen4b", FakeSafetensors.Qwen3TextEncoder(width: 2560));
+        string wanVae = Write("wanvae", FakeSafetensors.WanVae());
+        string qwenVae = Write("qwen21vae", FakeSafetensors.Wan22Vae());
+
+        Assert.That(krea.InspectComponent(Krea2Family.TextEncoderComponent, vl4b),
+            Is.EqualTo(ComponentVerdict.Accepted));
+        Assert.That(krea.InspectComponent(Krea2Family.TextEncoderComponent, folded4b),
+            Is.EqualTo(ComponentVerdict.Accepted), "the language model's prefix folded away");
+        Assert.That(krea.InspectComponent(Krea2Family.TextEncoderComponent, vl8b),
+            Is.EqualTo(ComponentVerdict.WrongArchitecture), "Qwen-Image's 8B");
+        Assert.That(krea.InspectComponent(Krea2Family.TextEncoderComponent, plain4b),
+            Is.EqualTo(ComponentVerdict.WrongArchitecture), "no vision tower");
+        Assert.That(krea.InspectComponent(Krea2Family.TextEncoderComponent, wanVae),
+            Is.EqualTo(ComponentVerdict.NotThisComponent));
+        Assert.That(krea.InspectComponent(Krea2Family.VaeComponent, wanVae),
+            Is.EqualTo(ComponentVerdict.Accepted));
+        Assert.That(krea.InspectComponent(Krea2Family.VaeComponent, qwenVae),
+            Is.EqualTo(ComponentVerdict.WrongArchitecture), "Qwen-Image 2.1's sixty-four channels");
+        Assert.That(QwenImageFamily.Instance.InspectComponent(QwenImageFamily.TextEncoderComponent, vl4b),
+            Is.EqualTo(ComponentVerdict.WrongArchitecture));
     }
 
     [Test]
@@ -161,6 +217,7 @@ public class ModelFamiliesTests
             Is.EquivalentTo(new[] { "vae", "text_encoder" }));
         Assert.That(AnimaFamily.Instance.MaxClipSkip, Is.Zero);
         Assert.That(QwenImageFamily.Instance.MaxClipSkip, Is.Zero);
+        Assert.That(Krea2Family.Instance.MaxClipSkip, Is.Zero);
         Assert.That(SdxlFamily.Instance.MaxClipSkip, Is.EqualTo(12));
     }
 }

@@ -183,7 +183,7 @@ public sealed class GenerationPipeline
             if (options.ClipSkip != GenerationOptions.DefaultClipSkip)
             {
                 throw new ArgumentException(
-                    $"{_family.Name} reads its text encoder's last layer only; clip skip does not apply");
+                    $"{_family.Name} reads fixed layers of its text encoder; clip skip does not apply");
             }
         }
         else if (options.ClipSkip < 1 || options.ClipSkip > _family.MaxClipSkip)

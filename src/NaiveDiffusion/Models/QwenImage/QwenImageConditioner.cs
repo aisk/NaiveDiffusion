@@ -1,3 +1,4 @@
+using NaiveDiffusion.Graph;
 using NaiveDiffusion.Pipeline;
 using NaiveDiffusion.Tensors;
 using NaiveDiffusion.Vae;
@@ -16,7 +17,7 @@ namespace NaiveDiffusion.Models.QwenImage;
 /// prompt's branch is last; with the guidance off it is the only one.
 /// With the blocks computing at half precision the padding also brings
 /// the whole sequence to a multiple of
-/// <see cref="QwenImageDit.HalfComputeAlignment"/> rows; it changes
+/// <see cref="Transformer.HalfComputeAlignment"/> rows; it changes
 /// nothing the model reads, since the count of real keys and the causal
 /// table close over it.</summary>
 public sealed class QwenImageConditioning : Conditioning
@@ -43,7 +44,7 @@ public sealed class QwenImageConditioning : Conditioning
     {
         int imageTokens = latentRows * latentColumns;
         int longest = contexts.Max(context => context.Length / width);
-        Rows = (imageTokens + longest + alignment - 1) / alignment * alignment - imageTokens;
+        Rows = Transformer.PaddedRows(imageTokens, longest, alignment);
         _branches = contexts.Select(context =>
         {
             int rows = context.Length / width;
@@ -132,7 +133,7 @@ public sealed class QwenImageConditioner : IConditioner
     {
         int scale = Wan22Vae.Latent.ScaleFactor;
         return new QwenImageConditioning(contexts, width, options.Height / scale, options.Width / scale,
-            options.DenoiserCompute == ComputePrecision.Float16 ? QwenImageDit.HalfComputeAlignment : 1);
+            options.DenoiserCompute == ComputePrecision.Float16 ? Transformer.HalfComputeAlignment : 1);
     }
 
     private sealed class Encoder(QwenImageTextEncoder encoder) : IPromptEncoder

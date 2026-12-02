@@ -1,6 +1,7 @@
 using NaiveDiffusion.Dml;
 using NaiveDiffusion.Graph;
 using NaiveDiffusion.Tensors;
+using NaiveDiffusion.Weights;
 using NaiveDiffusion.Vae;
 
 namespace NaiveDiffusion.Models.Anima;
@@ -91,7 +92,7 @@ public sealed class AnimaDit : ChainDenoiser
 
         // The widths from the weights themselves. The 2B is 2048 wide with
         // sixteen heads of 128.
-        int[] embedding = parameters["x_embedder.proj.1.weight"].Shape;
+        int[] embedding = LazyWeights.ShapeOf(parameters, "x_embedder.proj.1.weight");
         if (embedding.Length != 2 || embedding[1] != (LatentChannels + 1) * Patch * Patch)
         {
             throw new InvalidDataException(

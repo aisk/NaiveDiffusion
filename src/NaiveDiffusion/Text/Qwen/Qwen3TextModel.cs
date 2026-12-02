@@ -33,6 +33,11 @@ public static class Qwen3TextModel
 
         public static readonly Config Qwen3Vl_8B = new(Width: 4096, LayerCount: 36, Heads: 32,
             KeyValueHeads: 8, HeadDim: 128, MlpWidth: 12288, NormEpsilon: 1e-6f, RopeTheta: 5e6);
+
+        /// <summary>The language model inside Qwen3-VL-4B, which Krea 2
+        /// reads with: the 8B's depth and heads at a narrower width.</summary>
+        public static readonly Config Qwen3Vl_4B = new(Width: 2560, LayerCount: 36, Heads: 32,
+            KeyValueHeads: 8, HeadDim: 128, MlpWidth: 9728, NormEpsilon: 1e-6f, RopeTheta: 5e6);
     }
 
     /// <summary>The hidden state per token, [ids.Length, Width]: the last
@@ -41,6 +46,60 @@ public static class Qwen3TextModel
     /// transformers' hidden_states[-1].</summary>
     public static float[] Forward(TowerWeights parameters, int[] ids, Config config,
         bool finalNorm = true)
+    {
+        float[] x = Run(parameters, ids, config, config.LayerCount, null);
+        if (!finalNorm)
+        {
+            return x;
+        }
+        var normed = new float[x.Length];
+        CpuMath.RmsNorm(x, ids.Length, config.Width, parameters.Vector("model.norm.weight"), normed,
+            config.NormEpsilon);
+        return normed;
+    }
+
+    /// <summary>The stream as it enters each layer in <paramref name="taps"/>
+    /// — transformers' hidden_states[k], 0 the embeddings and LayerCount the
+    /// last block's output, none of them through the final norm — laid out
+    /// [ids.Length, taps.Length, Width], a token's taps side by side. Only
+    /// the layers up to the deepest tap are run.</summary>
+    public static float[] Taps(TowerWeights parameters, int[] ids, Config config, IReadOnlyList<int> taps)
+    {
+        int rows = ids.Length;
+        int width = config.Width;
+        int count = taps.Count;
+        if (count == 0 || taps.Any(tap => tap < 0 || tap > config.LayerCount))
+        {
+            throw new ArgumentOutOfRangeException(nameof(taps), "taps run from 0 to the layer count");
+        }
+        var stack = new float[rows * count * width];
+
+        void Take(int layer, float[] x)
+        {
+            for (int t = 0; t < count; t++)
+            {
+                if (taps[t] != layer)
+                {
+                    continue;
+                }
+                for (int m = 0; m < rows; m++)
+                {
+                    Array.Copy(x, m * width, stack, (m * count + t) * width, width);
+                }
+            }
+        }
+
+        int deepest = taps.Max();
+        float[] last = Run(parameters, ids, config, deepest, Take);
+        Take(deepest, last);
+        return stack;
+    }
+
+    /// <summary>The first <paramref name="layers"/> blocks over the ids'
+    /// embeddings, <paramref name="before"/> shown the stream as it enters
+    /// each one; the stream after the last.</summary>
+    private static float[] Run(TowerWeights parameters, int[] ids, Config config, int layers,
+        Action<int, float[]>? before)
     {
         int rows = ids.Length;
         int width = config.Width;
@@ -63,8 +122,9 @@ public static class Qwen3TextModel
         var gate = new float[rows * config.MlpWidth];
         var up = new float[rows * config.MlpWidth];
 
-        for (int layer = 0; layer < config.LayerCount; layer++)
+        for (int layer = 0; layer < layers; layer++)
         {
+            before?.Invoke(layer, x);
             string prefix = $"model.layers.{layer}";
             HostTensor Weight(string name) => parameters.Matrix($"{prefix}.{name}.weight");
             float[] Norm(string name) => parameters.Vector($"{prefix}.{name}.weight");
@@ -93,13 +153,6 @@ public static class Qwen3TextModel
             CpuMath.Linear(gate, rows, config.MlpWidth, Weight("mlp.down_proj"), null, normed, width);
             CpuMath.Add(x, normed, x.Length);
         }
-
-        if (!finalNorm)
-        {
-            return x;
-        }
-        CpuMath.RmsNorm(x, rows, width, parameters.Vector("model.norm.weight"), normed,
-            config.NormEpsilon);
-        return normed;
+        return x;
     }
 }

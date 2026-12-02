@@ -186,11 +186,13 @@ public sealed class FakeSafetensors
     };
 
     /// <summary>Qwen3-VL-8B as Comfy-Org repacks it: the language model
-    /// 4096 wide with the vision tower beside it.</summary>
-    public static Tensor[] Qwen3VlTextEncoder(int width = 4096) => new[]
+    /// 4096 wide with the vision tower beside it — under <c>model.</c>, or
+    /// under <c>model.language_model.</c> as transformers saves it, which is
+    /// how the 4B Krea 2 reads with ships.</summary>
+    public static Tensor[] Qwen3VlTextEncoder(int width = 4096, string languageModel = "model.") => new[]
     {
-        new Tensor("model.embed_tokens.weight", new[] { 151936, width }, "BF16"),
-        new Tensor("model.layers.0.self_attn.q_norm.weight", new[] { 128 }, "BF16"),
+        new Tensor(languageModel + "embed_tokens.weight", new[] { 151936, width }, "BF16"),
+        new Tensor(languageModel + "layers.0.self_attn.q_norm.weight", new[] { 128 }, "BF16"),
         new Tensor("model.visual.patch_embed.proj.weight", new[] { 1152, 3, 2, 16, 16 }, "BF16"),
     };
 
@@ -201,6 +203,19 @@ public sealed class FakeSafetensors
         new Tensor("decoder.conv1.weight", new[] { 1152, channels, 1, 3, 3 }, "BF16"),
         new Tensor("decoder.head.2.weight", new[] { 4, 144, 1, 3, 3 }, "BF16"),
         new Tensor("encoder.conv1.weight", new[] { 96, 4, 1, 3, 3 }, "BF16"),
+    };
+
+    /// <summary>A Krea 2 transformer under <paramref name="prefix"/>, one
+    /// block deep, with the text fusion that reads twelve taps of 2560.</summary>
+    public static Tensor[] Krea2Dit(string prefix = "") => new[]
+    {
+        new Tensor(prefix + "first.weight", new[] { 6144, 64 }, "BF16"),
+        new Tensor(prefix + "tproj.1.weight", new[] { 36864, 6144 }, "BF16"),
+        new Tensor(prefix + "last.linear.weight", new[] { 64, 6144 }, "BF16"),
+        new Tensor(prefix + "blocks.0.attn.wq.weight", new[] { 6144, 6144 }, "BF16"),
+        new Tensor(prefix + "blocks.0.attn.gate.weight", new[] { 6144, 6144 }, "BF16"),
+        new Tensor(prefix + "txtfusion.projector.weight", new[] { 1, 12 }, "BF16"),
+        new Tensor(prefix + "txtfusion.layerwise_blocks.0.prenorm.scale", new[] { 2560 }, "BF16"),
     };
 
     /// <summary>An Anima LoRA as ai-toolkit writes it: PEFT pairs under

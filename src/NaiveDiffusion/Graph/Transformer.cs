@@ -13,6 +13,56 @@ namespace NaiveDiffusion.Graph;
 /// narrow.</summary>
 public static class Transformer
 {
+    /// <summary>What a single-stream sequence must be a multiple of when
+    /// the blocks compute at half precision. A half-precision GEMM whose
+    /// weight is a constant of the graph keeps a second, row-aligned copy
+    /// of it in the persistent resource when the rows are not a multiple of
+    /// 64 — 4121 rows at 1024² double every block's weights and exhaust
+    /// video memory — while at single precision the weight passes through a
+    /// Cast first and the GEMM never sees a constant.</summary>
+    public const int HalfComputeAlignment = 64;
+
+    /// <summary>The text rows a single-stream sequence is compiled for: the
+    /// longest branch's, padded so that the image's tokens and the text
+    /// together come to a multiple of <paramref name="alignment"/>.</summary>
+    public static int PaddedRows(int imageTokens, int longest, int alignment) =>
+        (imageTokens + longest + alignment - 1) / alignment * alignment - imageTokens;
+
+    /// <summary>A query or key projection, or its per-head norm, with each
+    /// head's features reordered from adjacent pairs (2i, 2i+1) to halves
+    /// (i, d/2+i): the references rotate pairs, <see cref="Rotate"/> rotates
+    /// halves, and a norm and a dot product do not care which order the
+    /// features come in as long as the query and the key agree.</summary>
+    public static HostTensor PairsToHalves(HostTensor tensor, int headDim)
+    {
+        int[] shape = tensor.Shape;
+        int half = headDim / 2;
+        int rows = shape[0];
+        int columns = shape.Length == 2 ? shape[1] : 1;
+        float[] wide = tensor.ToFloats();
+        var permuted = new float[wide.Length];
+        for (int row = 0; row < rows; row++)
+        {
+            int head = row / headDim, feature = row % headDim;
+            int source = head * headDim + (feature < half ? 2 * feature : 2 * (feature - half) + 1);
+            Array.Copy(wide, source * columns, permuted, row * columns, columns);
+        }
+        return HostTensor.FromFloats(permuted, shape).ConvertTo(tensor.DataType);
+    }
+
+    /// <summary>A norm's weight stored zero-centred — the weight less one,
+    /// as Qwen-Image's text norm and Krea 2's norms keep it — as the weight
+    /// it means, at single precision.</summary>
+    public static HostTensor ZeroCentred(HostTensor stored)
+    {
+        float[] weight = stored.ToFloats();
+        for (int i = 0; i < weight.Length; i++)
+        {
+            weight[i] += 1f;
+        }
+        return HostTensor.FromFloats(weight, weight.Length);
+    }
+
     /// <summary>The sinusoidal embedding of a time: half cosines then half
     /// sines of t × 10000^(−i/half), i from 0, computed in float as the
     /// references do. <paramref name="time"/> is the model's own time —

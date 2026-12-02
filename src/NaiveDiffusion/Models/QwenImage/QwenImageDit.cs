@@ -1,6 +1,7 @@
 using NaiveDiffusion.Dml;
 using NaiveDiffusion.Graph;
 using NaiveDiffusion.Tensors;
+using NaiveDiffusion.Weights;
 using NaiveDiffusion.Vae;
 using Vortice.DirectML;
 
@@ -58,17 +59,6 @@ public sealed class QwenImageDit : ChainDenoiser
     /// time (see <see cref="Attention"/>).</summary>
     private const int QueryChunk = 1024;
 
-    /// <summary>What the sequence must be a multiple of when the blocks
-    /// compute at half precision. A half-precision GEMM whose weight is a
-    /// constant of the graph keeps a second, row-aligned copy of it in the
-    /// persistent resource when the rows are not a multiple of 64 — 4121
-    /// rows at 1024² double every block's weights and exhaust video
-    /// memory — while at single precision the weight passes through a
-    /// Cast first and the GEMM never sees a constant. The conditioning
-    /// pads the text rows to make the total up
-    /// (<see cref="QwenImageConditioning"/>).</summary>
-    public const int HalfComputeAlignment = 64;
-
     /// <summary>How many features of a head turn with each rotary axis:
     /// the text position and the image's frame, the row, the column.</summary>
     private static readonly int[] RopeAxes = { 16, 56, 56 };
@@ -117,23 +107,23 @@ public sealed class QwenImageDit : ChainDenoiser
 
         // The widths from the weights themselves, so a small model of the
         // same shape runs through the same graphs.
-        int[] embedding = parameters["img_in.weight"].Shape;
+        int[] embedding = LazyWeights.ShapeOf(parameters, "img_in.weight");
         if (embedding.Length != 2 || embedding[1] != LatentChannels * Patch * Patch)
         {
             throw new InvalidDataException(
                 $"img_in.weight is [{string.Join(", ", embedding)}], not [width, {LatentChannels}]");
         }
         _width = embedding[0];
-        _headDim = parameters["transformer_blocks.0.attn.norm_q.weight"].Shape[0];
+        _headDim = LazyWeights.ShapeOf(parameters, "transformer_blocks.0.attn.norm_q.weight")[0];
         if (_headDim != RopeAxes.Sum() || _width % _headDim != 0)
         {
             throw new InvalidDataException($"a head of {_headDim} features does not take the rotary axes");
         }
         _heads = _width / _headDim;
         _mlpWidth = parameters.ContainsKey($"transformer_blocks.0.{QwenImageCheckpoint.FusedGateUp}")
-            ? parameters[$"transformer_blocks.0.{QwenImageCheckpoint.FusedGateUp}"].Shape[0] / 2
-            : parameters[$"transformer_blocks.0.{QwenImageCheckpoint.GateProjection}"].Shape[0];
-        _timeWidth = parameters["time_text_embed.timestep_embedder.linear_1.weight"].Shape[1];
+            ? LazyWeights.ShapeOf(parameters, $"transformer_blocks.0.{QwenImageCheckpoint.FusedGateUp}")[0] / 2
+            : LazyWeights.ShapeOf(parameters, $"transformer_blocks.0.{QwenImageCheckpoint.GateProjection}")[0];
+        _timeWidth = LazyWeights.ShapeOf(parameters, "time_text_embed.timestep_embedder.linear_1.weight")[1];
         _blocks = 0;
         while (parameters.ContainsKey($"transformer_blocks.{_blocks}.attn.to_q.weight"))
         {
@@ -148,7 +138,7 @@ public sealed class QwenImageDit : ChainDenoiser
     /// <summary>The width the text encoder's rows must have to be projected
     /// by this checkpoint's text input.</summary>
     public static int ContextWidth(IReadOnlyDictionary<string, HostTensor> parameters) =>
-        parameters["txt_in.text_norm.weight"].Shape[0];
+        LazyWeights.ShapeOf(parameters, "txt_in.text_norm.weight")[0];
 
     /// <summary>The flow at <paramref name="latent"/> for noise level
     /// <paramref name="sigma"/>, under one branch of <see cref="QwenImageConditioning"/>.
@@ -269,39 +259,10 @@ public sealed class QwenImageDit : ChainDenoiser
         return HostTensor.FromFloats(latent, 1, LatentChannels, _latentHeight, _latentWidth);
     }
 
-    /// <summary>A query or key projection, or its per-head norm, with each
-    /// head's features reordered from adjacent pairs (2i, 2i+1) to halves
-    /// (i, 64+i): the reference rotates pairs, the graph rotates halves,
-    /// and a norm and a dot product do not care which order the features
-    /// come in as long as the query and the key agree.</summary>
-    private HostTensor PairsToHalves(HostTensor tensor)
-    {
-        int[] shape = tensor.Shape;
-        int half = _headDim / 2;
-        int rows = shape[0];
-        int columns = shape.Length == 2 ? shape[1] : 1;
-        float[] wide = tensor.ToFloats();
-        var permuted = new float[wide.Length];
-        for (int row = 0; row < rows; row++)
-        {
-            int head = row / _headDim, feature = row % _headDim;
-            int source = head * _headDim + (feature < half ? 2 * feature : 2 * (feature - half) + 1);
-            Array.Copy(wide, source * columns, permuted, row * columns, columns);
-        }
-        return HostTensor.FromFloats(permuted, shape).ConvertTo(tensor.DataType);
-    }
+    private HostTensor PairsToHalves(HostTensor tensor) =>
+        Transformer.PairsToHalves(tensor, _headDim);
 
     // --- Graph construction ------------------------------------------------
-
-    private static DmlExpression Slice(DmlExpression x, int axis, int offset, int size)
-    {
-        var offsets = new int[x.Shape.Length];
-        int[] sizes = x.Shape.Select(extent => (int)extent).ToArray();
-        var strides = Enumerable.Repeat(1, x.Shape.Length).ToArray();
-        offsets[axis] = offset;
-        sizes[axis] = size;
-        return DmlOps.Slice(x, offsets, sizes, strides);
-    }
 
     /// <summary>One of the modulation's four vectors, spread over the
     /// tokens: the noise level's row over the image tokens, the zero-time
@@ -356,7 +317,7 @@ public sealed class QwenImageDit : ChainDenoiser
         {
             int rows = Math.Min(QueryChunk, tokens - start);
             string name = $"attended{chunks.Count}";
-            chain.Set(name, Layers.Attend(Slice(chain.Get(Query), 2, start, rows), chain.Get(Key),
+            chain.Set(name, Layers.Attend(Layers.Slice(chain.Get(Query), 2, start, rows), chain.Get(Key),
                 chain.Get(Value), _heads, chain.Get(QwenImageConditioning.KeyLengthName),
                 MultiheadAttentionMaskType.KeySequenceLength));
             chunks.Add(name);
@@ -365,9 +326,9 @@ public sealed class QwenImageDit : ChainDenoiser
 
         model = chain.Current;
         DmlExpression text = Layers.Attend(
-            Slice(chain.Get(Query), 2, tokens, _contextRows),
-            Slice(chain.Get(Key), 2, tokens, _contextRows),
-            Slice(chain.Get(Value), 2, tokens, _contextRows), _heads,
+            Layers.Slice(chain.Get(Query), 2, tokens, _contextRows),
+            Layers.Slice(chain.Get(Key), 2, tokens, _contextRows),
+            Layers.Slice(chain.Get(Value), 2, tokens, _contextRows), _heads,
             Layers.Broadcast(chain.Get(QwenImageConditioning.TextMaskName),
                 new[] { 1u, (uint)_heads, (uint)_contextRows, (uint)_contextRows }),
             MultiheadAttentionMaskType.Boolean);
@@ -394,8 +355,8 @@ public sealed class QwenImageDit : ChainDenoiser
         if (parameters.TryGetValue($"{prefix}.{QwenImageCheckpoint.FusedGateUp}", out HostTensor? fused))
         {
             DmlExpression both = Layers.Linear(model, x, fused);
-            gate = Slice(both, 3, 0, _mlpWidth);
-            up = Slice(both, 3, _mlpWidth, _mlpWidth);
+            gate = Layers.Slice(both, 3, 0, _mlpWidth);
+            up = Layers.Slice(both, 3, _mlpWidth, _mlpWidth);
         }
         else
         {
@@ -450,14 +411,9 @@ public sealed class QwenImageDit : ChainDenoiser
         DmlExpression image = Layers.Linear(model, chain.Get(Latent), parameters["img_in.weight"]);
         DmlExpression context = chain.Get(QwenImageConditioning.ContextName);
         // A zero-centred RMS norm: the stored scale is the weight less one.
-        float[] textScale = parameters["txt_in.text_norm.weight"].ToFloats();
-        for (int i = 0; i < textScale.Length; i++)
-        {
-            textScale[i] += 1f;
-        }
-        DmlExpression text = Layers.RmsNorm(model, context, HostTensor.FromFloats(textScale, contextWidth),
-            NormEpsilon);
-        text = Layers.Linear(model, GeluTanh(Layers.Linear(model, text, parameters["txt_in.in_layer.weight"])),
+        DmlExpression text = Layers.RmsNorm(model, context,
+            Transformer.ZeroCentred(parameters["txt_in.text_norm.weight"]), NormEpsilon);
+        text = Layers.Linear(model, Layers.GeluTanh(Layers.Linear(model, text, parameters["txt_in.in_layer.weight"])),
             parameters["txt_in.out_layer.weight"]);
         chain.Set(X, Layers.Cast(DmlOps.Join(new[] { image, text }, axis: 2), Wide));
         chain.Drop(Latent);
@@ -471,10 +427,10 @@ public sealed class QwenImageDit : ChainDenoiser
         DmlExpression modulation = Layers.Linear(model, Layers.Silu(temb), parameters["modulation.1.weight"]);
         chain.Set(Modulation, DmlOps.Join(new[]
         {
-            Slice(modulation, 3, 0, _width),
-            DmlOps.ActivationTanh(Slice(modulation, 3, _width, _width)),
-            Slice(modulation, 3, 2 * _width, _width),
-            DmlOps.ActivationTanh(Slice(modulation, 3, 3 * _width, _width)),
+            Layers.Slice(modulation, 3, 0, _width),
+            DmlOps.ActivationTanh(Layers.Slice(modulation, 3, _width, _width)),
+            Layers.Slice(modulation, 3, 2 * _width, _width),
+            DmlOps.ActivationTanh(Layers.Slice(modulation, 3, 3 * _width, _width)),
         }, axis: 3));
         chain.Drop(Time);
         chain.Cut();
@@ -488,8 +444,8 @@ public sealed class QwenImageDit : ChainDenoiser
         // The final layer reads the image rows only, scaled from the noise
         // level's row of the time embedding.
         model = chain.Current;
-        DmlExpression x = Slice(chain.Get(X), 2, 0, tokens);
-        DmlExpression scale = Layers.Linear(model, Layers.Silu(Slice(chain.Get(Temb), 2, 0, 1)),
+        DmlExpression x = Layers.Slice(chain.Get(X), 2, 0, tokens);
+        DmlExpression scale = Layers.Linear(model, Layers.Silu(Layers.Slice(chain.Get(Temb), 2, 0, 1)),
             parameters["norm_out.linear.weight"]);
         scale = Layers.Broadcast(scale, new[] { 1u, 1u, (uint)tokens, (uint)_width });
         chain.Set(Out, Layers.Linear(model, Transformer.Modulate(x, scale, NormEpsilon, Wide),
@@ -504,13 +460,4 @@ public sealed class QwenImageDit : ChainDenoiser
         chain.Finish(Out);
     }
 
-    /// <summary>The tanh approximation of GELU the text projection uses,
-    /// x · σ(2·√(2/π)·(x + 0.044715·x³)) — the same function as
-    /// 0.5·x·(1 + tanh(…)), in the operators there are.</summary>
-    private static DmlExpression GeluTanh(DmlExpression x)
-    {
-        const float scale = 2f * 0.7978845608f;
-        DmlExpression cubic = x * x * x * 0.044715f + x;
-        return x * DmlOps.ActivationSigmoid(cubic * scale);
-    }
 }

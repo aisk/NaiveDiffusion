@@ -141,7 +141,7 @@ internal sealed class CommandLine
         {
             return Fail<IModelFamily>("--checkpoint <file.safetensors> is required: a single-file " +
                                       "SDXL checkpoint in the format ComfyUI and A1111 use, an " +
-                                      "Anima transformer or a Qwen-Image 2.1 transformer");
+                                      "Anima, Qwen-Image 2.1 or Krea 2 transformer");
         }
         if (!SafetensorsInspector.TryOpen(path, out SafetensorsFile? file))
         {
@@ -239,7 +239,7 @@ internal sealed class CommandLine
         {
             return Value("--clip-skip") is null
                 ? GenerationOptions.DefaultClipSkip
-                : Fail<int>($"--clip-skip: {family.Name} reads its text encoder's last layer only");
+                : Fail<int>($"--clip-skip: {family.Name} reads fixed layers of its text encoder");
         }
         int clipSkip = Int("--clip-skip", GenerationOptions.DefaultClipSkip);
         if (clipSkip < 1 || clipSkip > family.MaxClipSkip)
