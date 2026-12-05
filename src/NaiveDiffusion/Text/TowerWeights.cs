@@ -15,6 +15,13 @@ public sealed class TowerWeights
     private readonly Dictionary<string, HostTensor> _matrices = new();
     private readonly Dictionary<string, float[]> _vectors = new();
 
+    /// <summary>Takes the tensors and reads every page of the matrices once.
+    /// They are mostly windows onto a mapped file, and a window costs nothing
+    /// until it is read: left alone, the gigabytes would come off the disk a
+    /// page fault at a time inside the first forward pass, which on a slow
+    /// disk is minutes spent while the caller reports the prompt as being
+    /// encoded. Read here, they arrive while it still says the encoder is
+    /// loading.</summary>
     public TowerWeights(Dictionary<string, HostTensor> tensors)
     {
         foreach ((string name, HostTensor tensor) in tensors)
@@ -22,12 +29,34 @@ public sealed class TowerWeights
             if (tensor.Shape.Length >= 2)
             {
                 _matrices[name] = tensor;
+                Touch(tensor);
             }
             else
             {
                 _vectors[name] = tensor.ToFloats();
             }
         }
+    }
+
+    private const int PageSize = 4096;
+
+    /// <summary>Where the touched bytes go, so the reads are not optimized away.</summary>
+    private static int _sink;
+
+    /// <summary>One byte of every page of the tensor, the last one included.</summary>
+    private static void Touch(HostTensor tensor)
+    {
+        ReadOnlySpan<byte> bytes = tensor.Data.Span;
+        if (bytes.IsEmpty)
+        {
+            return;
+        }
+        int sum = bytes[^1];
+        for (int i = 0; i < bytes.Length; i += PageSize)
+        {
+            sum += bytes[i];
+        }
+        _sink += sum;
     }
 
     public HostTensor Matrix(string name) => _matrices[name];
