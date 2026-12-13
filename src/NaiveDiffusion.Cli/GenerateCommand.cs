@@ -16,7 +16,7 @@ internal static class GenerateCommand
     {
         "--checkpoint", "--size", "--width", "--height", "--negative",
         "--steps", "--seed", "--count", "--guidance", "--sampler", "--schedule", "--out",
-        "--denoiser-vram", "--weights", "--compute", "--image", "--strength", "--lora",
+        "--denoiser-vram", "--weights", "--compute", "--backend", "--image", "--strength", "--lora",
         "--lora-dir", "--clip-skip", "--step", "--step-seeds",
         "--variation-seed", "--variation-strength",
     }.Concat(SnippetOptions.ValueOptions)
@@ -39,6 +39,7 @@ internal static class GenerateCommand
         // And the negative prompt is the same text, encoded once.
         PromptCache? prompts = runs.Count > 1 ? new PromptCache() : null;
         GenerationPipeline pipeline = ModelFamilies.PipelineFor(family);
+        CommandLine.Backend(pipeline, device, runs[0].Options);
         foreach ((StepRun step, GenerationOptions run) in runs)
         {
             string label = step.InSequence ? $"step {step.Index + 1}/{step.Count} " : "";

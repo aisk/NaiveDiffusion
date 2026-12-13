@@ -38,7 +38,8 @@ public sealed class DenoiserCache : IDisposable
     /// builds different graphs outright, so it is part of the key too.</summary>
     public readonly record struct Key(string Family, string CheckpointPath,
         long CheckpointLength, long CheckpointStamp, int Height, int Width,
-        string Specialization, int Batch, WeightStorage Weights, ComputePrecision Compute, string Loras)
+        string Specialization, int Batch, WeightStorage Weights, ComputePrecision Compute,
+        DenoiserBackend Backend, string Loras)
     {
         public static Key For(string family, GenerationOptions options,
             Conditioning conditioning, int batch = 1)
@@ -47,7 +48,7 @@ public sealed class DenoiserCache : IDisposable
             return new Key(family, Path.GetFullPath(options.CheckpointPath), file.Length,
                 file.LastWriteTimeUtc.Ticks, options.Height, options.Width,
                 conditioning.Specialization, batch, options.DenoiserWeights,
-                options.DenoiserCompute, LoraSpec.Stamp(options.Loras));
+                options.DenoiserCompute, options.DenoiserBackend, LoraSpec.Stamp(options.Loras));
         }
     }
 

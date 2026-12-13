@@ -101,7 +101,7 @@ public class CommandLineTests
         Assert.That(() => Parse("--compute", "fp8").DenoiserMemory(blank, anima),
             Throws.TypeOf<UsageException>().With.Message.Contains("fp32 or fp16"));
         Assert.That(() => Parse("--weights", "int4").DenoiserMemory(blank, anima),
-            Throws.TypeOf<UsageException>().With.Message.Contains("fp16 or int8"));
+            Throws.TypeOf<UsageException>().With.Message.Contains("fp16, int8 or w8a8"));
 
         using var folder = new TempFolder();
         string sdxl = new FakeSafetensors(folder).Write("sdxl", FakeSafetensors.SdxlCheckpoint());
@@ -119,6 +119,37 @@ public class CommandLineTests
         static CommandLine Parse(params string[] args) => CommandLine.Parse(
             new[] { "x" }.Concat(args).ToArray(),
             new[] { "--weights", "--compute" }, Array.Empty<string>());
+    }
+
+    /// <summary>The backend is named and defaults to auto; SDXL, which has
+    /// no kernel build, refuses the kernels as a usage error.</summary>
+    [Test]
+    public void TheBackendIsNamed()
+    {
+        var blank = new GenerationOptions();
+        IModelFamily anima = AnimaFamily.Instance;
+        Assert.That(Parse().DenoiserMemory(blank, anima).DenoiserBackend, Is.EqualTo(DenoiserBackend.Auto));
+        Assert.That(Parse("--backend", "kernels").DenoiserMemory(blank, anima).DenoiserBackend,
+            Is.EqualTo(DenoiserBackend.Kernels));
+        Assert.That(Parse("--backend", "directml").DenoiserMemory(blank, anima).DenoiserBackend,
+            Is.EqualTo(DenoiserBackend.DirectML));
+        Assert.That(() => Parse("--backend", "cuda").DenoiserMemory(blank, anima),
+            Throws.TypeOf<UsageException>().With.Message.Contains("auto, directml or kernels"));
+
+        using var folder = new TempFolder();
+        string sdxl = new FakeSafetensors(folder).Write("sdxl", FakeSafetensors.SdxlCheckpoint());
+        Command generate = Commands.Find("generate")!;
+        Assert.That(() => GenerateCommand.Read(CommandLine.Parse(
+                new[] { "generate", "1girl", "--checkpoint", sdxl, "--backend", "kernels" },
+                Commands.ValueOptionsOf(generate), generate.FlagOptions)),
+            Throws.TypeOf<UsageException>().With.Message.Contains("directml"));
+        Assert.That(() => GenerateCommand.Read(CommandLine.Parse(
+                new[] { "generate", "1girl", "--checkpoint", sdxl, "--weights", "w8a8" },
+                Commands.ValueOptionsOf(generate), generate.FlagOptions)),
+            Throws.TypeOf<UsageException>().With.Message.Contains("w8a8"));
+
+        static CommandLine Parse(params string[] args) => CommandLine.Parse(
+            new[] { "x" }.Concat(args).ToArray(), new[] { "--backend" }, Array.Empty<string>());
     }
 
     [Test]

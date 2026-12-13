@@ -75,16 +75,18 @@ public sealed class Krea2Dit : ChainDenoiser
     private readonly int _heads;
     private readonly int _keyHeads;
     private readonly int _timeWidth;
+    private readonly bool _kernels;
     private readonly HostTensor _cos;
     private readonly HostTensor _sin;
 
     /// <param name="contextRows">The text rows every branch is padded to
     /// (<see cref="Krea2Conditioning.Rows"/>).</param>
     public Krea2Dit(DmlDevice device, IReadOnlyDictionary<string, HostTensor> parameters,
-        int height, int width, int contextRows, ulong? residentBudget = null,
-        bool int8Weights = false, bool halfCompute = false)
+        int height, int width, int contextRows, ChainSettings? settings = null)
     {
-        _compute = halfCompute ? HostDataType.Float16 : Wide;
+        settings ??= new ChainSettings();
+        _kernels = settings.Kernels;
+        _compute = settings.HalfCompute ? HostDataType.Float16 : Wide;
         int scale = WanVae.Latent.ScaleFactor * Patch;
         if (height % scale != 0 || width % scale != 0)
         {
@@ -117,7 +119,7 @@ public sealed class Krea2Dit : ChainDenoiser
         }
         (_cos, _sin) = RopeTables(_cellRows, _cellColumns, _contextRows);
 
-        Build(device, Narrow, residentBudget, int8Weights, chain => Build(chain, parameters));
+        Build(device, Narrow, settings, chain => Build(chain, parameters));
     }
 
     /// <summary>The image's tokens: one per 2×2 cells of the latent.</summary>
@@ -412,6 +414,13 @@ public sealed class Krea2Dit : ChainDenoiser
 
         for (int block = 0; block < _blocks; block++)
         {
+            if (_kernels)
+            {
+                chain.AddKernels(new Krea2KernelBlock(chain, _compute == Narrow,
+                    length, _heads, _keyHeads, NormEpsilon, X, Modulation, Krea2Conditioning.KeyLengthName,
+                    Cos, Sin, parameters, $"blocks.{block}"));
+                continue;
+            }
             Block(chain, parameters, $"blocks.{block}");
             chain.Cut();
         }

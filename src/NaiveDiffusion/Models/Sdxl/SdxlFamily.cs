@@ -58,10 +58,12 @@ public sealed class SdxlFamily : IModelFamily
 
     public bool SupportsLoras => true;
 
-    public bool SupportsWeights(WeightStorage weights) => true;
+    public bool SupportsWeights(WeightStorage weights) => weights != WeightStorage.W8A8;
 
     /// <summary>The UNet's graphs are half precision from end to end.</summary>
     public bool SupportsCompute(ComputePrecision compute) => compute == ComputePrecision.Float16;
+
+    public bool SupportsKernels => false;
 
     public ComputePrecision DefaultCompute => ComputePrecision.Float16;
 

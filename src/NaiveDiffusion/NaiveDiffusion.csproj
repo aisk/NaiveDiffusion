@@ -34,6 +34,7 @@
     <ProjectReference Include="$(VorticeRoot)Vortice.DirectML\Vortice.DirectML.csproj" />
     <ProjectReference Include="$(VorticeRoot)Vortice.Direct3D12\Vortice.Direct3D12.csproj" />
     <ProjectReference Include="$(VorticeRoot)Vortice.DXGI\Vortice.DXGI.csproj" />
+    <ProjectReference Include="$(VorticeRoot)Vortice.Dxc\Vortice.Dxc.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,6 +43,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="NaiveDiffusion.Tests" />
+    <InternalsVisibleTo Include="NaiveDiffusion.Cli" />
   </ItemGroup>
 
   <!-- One DirectML per architecture, at the output root where the Vortice
@@ -69,6 +71,8 @@
     <EmbeddedResource Include="Assets\Qwen2Tokenizer\vocab.json" LogicalName="Qwen2Tokenizer.vocab.json" />
     <EmbeddedResource Include="Assets\Qwen2Tokenizer\merges.txt" LogicalName="Qwen2Tokenizer.merges.txt" />
     <EmbeddedResource Include="Assets\T5Tokenizer\tokenizer.json" LogicalName="T5Tokenizer.tokenizer.json" />
+    <!-- The hand-written compute kernels, compiled by DXC at run time. -->
+    <EmbeddedResource Include="Kernels\Shaders\*.hlsl" LogicalName="Kernels.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

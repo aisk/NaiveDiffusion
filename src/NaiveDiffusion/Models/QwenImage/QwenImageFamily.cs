@@ -1,4 +1,5 @@
 using NaiveDiffusion.Dml;
+using NaiveDiffusion.Graph;
 using NaiveDiffusion.Pipeline;
 using NaiveDiffusion.Sampling;
 using NaiveDiffusion.Text;
@@ -74,6 +75,8 @@ public sealed class QwenImageFamily : IModelFamily
     public bool SupportsWeights(WeightStorage weights) => true;
 
     public bool SupportsCompute(ComputePrecision compute) => true;
+
+    public bool SupportsKernels => true;
 
     public ComputePrecision DefaultCompute => ComputePrecision.Float16;
 
@@ -174,9 +177,7 @@ public sealed class QwenImageFamily : IModelFamily
         using LazyWeights parameters = weights.LoadDit(options.Loras);
         cancellation.ThrowIfCancellationRequested();
         var dit = new QwenImageDit(device, parameters, options.Height, options.Width,
-            ((QwenImageConditioning)conditioning).Rows, residentBudget,
-            options.DenoiserWeights == WeightStorage.Int8,
-            options.DenoiserCompute == ComputePrecision.Float16);
+            ((QwenImageConditioning)conditioning).Rows, ChainSettings.For(options, residentBudget));
         parameters.Dispose();
         return dit;
     }

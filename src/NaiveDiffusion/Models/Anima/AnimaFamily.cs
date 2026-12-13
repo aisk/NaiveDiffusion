@@ -1,4 +1,5 @@
 using NaiveDiffusion.Dml;
+using NaiveDiffusion.Graph;
 using NaiveDiffusion.Pipeline;
 using NaiveDiffusion.Sampling;
 using NaiveDiffusion.Text;
@@ -76,6 +77,8 @@ public sealed class AnimaFamily : IModelFamily
     public bool SupportsWeights(WeightStorage weights) => true;
 
     public bool SupportsCompute(ComputePrecision compute) => true;
+
+    public bool SupportsKernels => true;
 
     public ComputePrecision DefaultCompute => ComputePrecision.Float16;
 
@@ -169,9 +172,7 @@ public sealed class AnimaFamily : IModelFamily
         using LazyWeights parameters = weights.LoadDit(options.Loras);
         cancellation.ThrowIfCancellationRequested();
         var dit = new AnimaDit(device, parameters, options.Height, options.Width,
-            ((AnimaConditioning)conditioning).Rows, residentBudget,
-            options.DenoiserWeights == WeightStorage.Int8,
-            options.DenoiserCompute == ComputePrecision.Float16);
+            ((AnimaConditioning)conditioning).Rows, ChainSettings.For(options, residentBudget));
         parameters.Dispose();
         return dit;
     }

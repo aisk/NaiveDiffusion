@@ -23,7 +23,7 @@ internal static class DenoiseCommand
     public static readonly string[] ValueOptions = new[]
     {
         "--checkpoint", "--size", "--width", "--height", "--sigma", "--latent", "--seed", "--dump",
-        "--denoiser-vram", "--weights", "--compute", "--context", "--lora",
+        "--denoiser-vram", "--weights", "--compute", "--backend", "--context", "--lora",
     }.Concat(CommandLine.ComponentOptions()).ToArray();
 
     /// <summary>What one pass is: the family, the options the pipeline has
@@ -90,6 +90,7 @@ internal static class DenoiseCommand
         (IModelFamily family, GenerationOptions options, ModelSampling sampling, float sigma,
             Conditioning? context) = Read(line);
         GenerationPipeline pipeline = ModelFamilies.PipelineFor(family);
+        CommandLine.Backend(pipeline, device, options);
 
         int channels = family.Codec.Latent.Channels;
         int latentHeight = options.Height / family.Codec.Latent.ScaleFactor;

@@ -118,6 +118,19 @@ public sealed record GenerationOptions
     /// it does not have (<see cref="IModelFamily.SupportsCompute"/>).</summary>
     public ComputePrecision DenoiserCompute { get; init; } = ComputePrecision.Float16;
 
+    /// <summary>What runs the diffusion model's blocks: DirectML's graphs,
+    /// or the hand-written compute kernels, which compute the same things
+    /// faster and build without compiling graphs. <see cref="DenoiserBackend.Auto"/>
+    /// takes the kernels where both the family
+    /// (<see cref="IModelFamily.SupportsKernels"/>) and the device have them;
+    /// <see cref="DenoiserBackend.Kernels"/> insists, and a device without
+    /// them refuses the build.</summary>
+    public DenoiserBackend DenoiserBackend { get; init; } = DenoiserBackend.Auto;
+
+    /// <summary>Whether the weight matrices are kept as int8, with or
+    /// without their activations quantized too.</summary>
+    public bool Int8Weights => DenoiserWeights != WeightStorage.Float16;
+
     /// <summary>An image to start from instead of noise, at exactly
     /// <see cref="Width"/> by <see cref="Height"/> — the caller crops and
     /// scales, so that what is shown as the reference is what runs. It is
@@ -142,6 +155,12 @@ public enum WeightStorage
     /// <summary>Block-quantized 8-bit integers with a scale per block,
     /// dequantized in the graph.</summary>
     Int8,
+    /// <summary>Int8 weights as <see cref="Int8"/>, multiplied with the
+    /// activations quantized the same way (a scale per 32 values of a row)
+    /// on 8-bit dot products: faster still, and the images drift further
+    /// than with int8 weights alone. Only on the kernels
+    /// (<see cref="DenoiserBackend.Kernels"/>) and at half-precision compute.</summary>
+    W8A8,
 }
 
 /// <summary>The floating-point width a diffusion model's blocks compute at.</summary>
@@ -151,13 +170,29 @@ public enum ComputePrecision
     Float32,
 }
 
-public static class Precisions
+public enum DenoiserBackend
 {
-    /// <summary>The short name a command line takes and a message prints.</summary>
+    Auto,
+    DirectML,
+    Kernels,
+}
+
+/// <summary>The short names a command line takes and a message prints.</summary>
+public static class OptionLabels
+{
+    public static string Label(this DenoiserBackend backend) => backend switch
+    {
+        DenoiserBackend.Auto => "auto",
+        DenoiserBackend.DirectML => "directml",
+        DenoiserBackend.Kernels => "kernels",
+        _ => backend.ToString(),
+    };
+
     public static string Label(this WeightStorage weights) => weights switch
     {
         WeightStorage.Float16 => "fp16",
         WeightStorage.Int8 => "int8",
+        WeightStorage.W8A8 => "w8a8",
         _ => weights.ToString(),
     };
 

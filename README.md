@@ -2,7 +2,7 @@
 
 <img src="assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
 
-Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see.
+Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. On cards with shader model 6.4 and 16-bit math the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast.
 
 It runs four families of models.
 
@@ -108,6 +108,8 @@ Measured on a Radeon RX 6800 (16 GB) with an 8-core Ryzen, at 1024×1024. VRAM i
 | Krea 2 Turbo | same, `--weights int8` | 16.9 s | 270 s | 10.9 GiB |
 
 Guidance 1 runs the model once per step, anything above runs it twice. The three transformers compute their blocks at half precision unless `--compute fp32` asks for single, which is what ComfyUI computes at and costs about a fifth more time. SDXL's UNet is half precision throughout. The Qwen-Image rows use `--denoiser-vram auto`, which streams the part of its 13.5 GiB of weights that doesn't fit. So do the Krea 2 rows, where 23.7 GiB of weights leave 15 GiB in system memory, or 4 GiB with int8. Streaming that much needs about 32 GB of RAM, so on a machine with less use int8. Decoding a Qwen-Image picture takes 8.5 GiB on its own, the other two stay under 2 GiB.
+
+The table was measured on the DirectML graphs, which `--backend directml` still picks. By default the three transformers run their blocks on the hand-written kernels, and a step at 1024×1024 with guidance 1 takes 5.4 s for Qwen-Image 2.1, 9.6 s for Krea 2 Turbo and 1.6 s for Anima turbo. `--weights w8a8` also quantizes the activations to int8 and takes Qwen-Image down to 4.4 s, at some cost in fine detail.
 
 On a smaller card the SDXL UNet can keep part of its weights in system memory and stream them every step, or store them as int8. Streaming gives the same image bit for bit, int8 changes fine detail.
 

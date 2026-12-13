@@ -90,12 +90,14 @@ public sealed class QwenImageDit : ChainDenoiser
     private readonly int _headDim;
     private readonly int _mlpWidth;
     private readonly int _timeWidth;
+    private readonly bool _kernels;
 
     public QwenImageDit(DmlDevice device, IReadOnlyDictionary<string, HostTensor> parameters,
-        int height, int width, int contextRows, ulong? residentBudget = null,
-        bool int8Weights = false, bool halfCompute = false)
+        int height, int width, int contextRows, ChainSettings? settings = null)
     {
-        _compute = halfCompute ? HostDataType.Float16 : Wide;
+        settings ??= new ChainSettings();
+        _kernels = settings.Kernels;
+        _compute = settings.HalfCompute ? HostDataType.Float16 : Wide;
         int scale = Wan22Vae.Latent.ScaleFactor * Patch;
         if (height % scale != 0 || width % scale != 0)
         {
@@ -130,7 +132,7 @@ public sealed class QwenImageDit : ChainDenoiser
             _blocks++;
         }
 
-        Build(device, Narrow, residentBudget, int8Weights, chain => Build(chain, parameters));
+        Build(device, Narrow, settings, chain => Build(chain, parameters));
     }
 
     public int Tokens => _latentHeight * _latentWidth;
@@ -388,6 +390,33 @@ public sealed class QwenImageDit : ChainDenoiser
         chain.Set(X, x);
     }
 
+    /// <summary>A block on the hand-written kernels
+    /// (<see cref="QwenImageKernelBlock"/>), with the same weights the graph
+    /// block reads, permuted the same way.</summary>
+    private QwenImageKernelBlock KernelBlock(GraphChain chain, IReadOnlyDictionary<string, HostTensor> parameters,
+        string prefix)
+    {
+        HostTensor gate, up;
+        if (parameters.TryGetValue($"{prefix}.{QwenImageCheckpoint.FusedGateUp}", out HostTensor? fused))
+        {
+            gate = fused.SliceRows(0, _mlpWidth);
+            up = fused.SliceRows(_mlpWidth, _mlpWidth);
+        }
+        else
+        {
+            gate = parameters[$"{prefix}.{QwenImageCheckpoint.GateProjection}"];
+            up = parameters[$"{prefix}.{QwenImageCheckpoint.UpProjection}"];
+        }
+        float[] norms = PairsToHalves(parameters[$"{prefix}.attn.norm_q.weight"]).ToFloats()
+            .Concat(PairsToHalves(parameters[$"{prefix}.attn.norm_k.weight"]).ToFloats()).ToArray();
+        return new QwenImageKernelBlock(chain, _compute == Narrow,
+            Tokens, _contextRows, _heads, NormEpsilon,
+            PairsToHalves(parameters[$"{prefix}.attn.to_q.weight"]),
+            PairsToHalves(parameters[$"{prefix}.attn.to_k.weight"]),
+            parameters[$"{prefix}.attn.to_v.weight"], parameters[$"{prefix}.attn.to_out.0.weight"],
+            gate, up, parameters[$"{prefix}.img_mlp.out.weight"], norms);
+    }
+
     private void Build(GraphChain chain, IReadOnlyDictionary<string, HostTensor> parameters)
     {
         int tokens = Tokens;
@@ -437,6 +466,11 @@ public sealed class QwenImageDit : ChainDenoiser
 
         for (int block = 0; block < _blocks; block++)
         {
+            if (_kernels)
+            {
+                chain.AddKernels(KernelBlock(chain, parameters, $"transformer_blocks.{block}"));
+                continue;
+            }
             Block(chain, parameters, $"transformer_blocks.{block}");
             chain.Cut();
         }

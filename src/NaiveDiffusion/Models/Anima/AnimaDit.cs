@@ -75,14 +75,16 @@ public sealed class AnimaDit : ChainDenoiser
     private readonly int _width;
     private readonly int _heads;
     private readonly int _headDim;
+    private readonly bool _kernels;
     private readonly HostTensor _cos;
     private readonly HostTensor _sin;
 
     public AnimaDit(DmlDevice device, IReadOnlyDictionary<string, HostTensor> parameters,
-        int height, int width, int contextRows, ulong? residentBudget = null,
-        bool int8Weights = false, bool halfCompute = false)
+        int height, int width, int contextRows, ChainSettings? settings = null)
     {
-        _compute = halfCompute ? HostDataType.Float16 : Wide;
+        settings ??= new ChainSettings();
+        _kernels = settings.Kernels;
+        _compute = settings.HalfCompute ? HostDataType.Float16 : Wide;
         _latentHeight = height / WanVae.Latent.ScaleFactor;
         _latentWidth = width / WanVae.Latent.ScaleFactor;
         if (_latentHeight % Patch != 0 || _latentWidth % Patch != 0)
@@ -112,7 +114,7 @@ public sealed class AnimaDit : ChainDenoiser
         }
         (_cos, _sin) = RopeTables(_latentHeight / Patch, _latentWidth / Patch, _headDim);
 
-        Build(device, Narrow, residentBudget, int8Weights, chain => Build(chain, parameters, contextRows));
+        Build(device, Narrow, settings, chain => Build(chain, parameters, contextRows));
     }
 
     public int Tokens => _latentHeight / Patch * (_latentWidth / Patch);
@@ -380,11 +382,22 @@ public sealed class AnimaDit : ChainDenoiser
         chain.Set(Lora, Layers.Linear(model,
             Layers.Silu(Layers.Linear(model, time, parameters["t_embedder.1.linear_1.weight"])),
             parameters["t_embedder.1.linear_2.weight"]));
+        if (_kernels)
+        {
+            chain.Set(AnimaKernelBlock.SiluTime, Layers.Silu(chain.Get(Temb)));
+        }
         chain.Drop(Time);
         chain.Cut();
 
         for (int block = 0; block < _blocks; block++)
         {
+            if (_kernels)
+            {
+                chain.AddKernels(new AnimaKernelBlock(chain,
+                    _compute == HostDataType.Float16, tokens, contextRows, _heads, NormEpsilon, X, Lora, Context,
+                    Cos, Sin, parameters, $"blocks.{block}"));
+                continue;
+            }
             Block(chain, parameters, $"blocks.{block}");
             chain.Cut();
         }
@@ -398,6 +411,10 @@ public sealed class AnimaDit : ChainDenoiser
         chain.Drop(X);
         chain.Drop(Temb);
         chain.Drop(Lora);
+        if (_kernels)
+        {
+            chain.Drop(AnimaKernelBlock.SiluTime);
+        }
         chain.Drop(Context);
         chain.Drop(Cos);
         chain.Drop(Sin);

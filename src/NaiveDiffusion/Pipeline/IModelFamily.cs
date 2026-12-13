@@ -69,6 +69,11 @@ public interface IModelFamily
     /// choice where more than one is supported.</summary>
     bool SupportsCompute(ComputePrecision compute);
 
+    /// <summary>Whether this family's diffusion model has a build on the
+    /// hand-written kernels (<see cref="GenerationOptions.DenoiserBackend"/>):
+    /// the transformers do, SDXL's UNet runs on DirectML only.</summary>
+    bool SupportsKernels { get; }
+
     /// <summary>The precision a front end starts at and a command line left
     /// without one gets.</summary>
     ComputePrecision DefaultCompute { get; }

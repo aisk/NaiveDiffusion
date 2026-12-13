@@ -75,6 +75,33 @@ public class GenerationPipelineTests
         },
     };
 
+    /// <summary>The kernels and W8A8 are refused where they cannot run: SDXL
+    /// has no kernel build and no W8A8, and W8A8 runs only on the kernels and
+    /// only at half-precision compute.</summary>
+    [Test]
+    public void KernelsAndW8A8AreRefusedWhereTheyCannotRun()
+    {
+        Assert.That(() => Sdxl.Prepare(SdxlOptions() with { DenoiserBackend = DenoiserBackend.Kernels }),
+            Throws.ArgumentException.With.Message.Contains("directml"));
+        Assert.That(() => Sdxl.Prepare(SdxlOptions() with { DenoiserWeights = WeightStorage.W8A8 }),
+            Throws.ArgumentException.With.Message.Contains("w8a8"));
+        Assert.That(() => Anima.Prepare(AnimaOptions() with
+            {
+                DenoiserWeights = WeightStorage.W8A8, DenoiserBackend = DenoiserBackend.DirectML,
+            }),
+            Throws.ArgumentException.With.Message.Contains("kernels only"));
+        Assert.That(() => Anima.Prepare(AnimaOptions() with
+            {
+                DenoiserWeights = WeightStorage.W8A8, DenoiserCompute = ComputePrecision.Float32,
+            }),
+            Throws.ArgumentException.With.Message.Contains("fp16 only"));
+        Assert.That(() => Anima.Prepare(AnimaOptions() with
+            {
+                DenoiserWeights = WeightStorage.W8A8, DenoiserBackend = DenoiserBackend.Kernels,
+            }),
+            Throws.Nothing);
+    }
+
     [Test]
     public void ARunThatPassesGetsItsFamilysSampling()
     {

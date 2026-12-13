@@ -1,4 +1,5 @@
 using System.Globalization;
+using NaiveDiffusion.Dml;
 using NaiveDiffusion.Models;
 using NaiveDiffusion.Pipeline;
 using NaiveDiffusion.Sampling;
@@ -256,7 +257,8 @@ internal sealed class CommandLine
     {
         "fp16" or null => WeightStorage.Float16,
         "int8" => WeightStorage.Int8,
-        string other => Fail<WeightStorage>($"--weights {other}: fp16 or int8"),
+        "w8a8" => WeightStorage.W8A8,
+        string other => Fail<WeightStorage>($"--weights {other}: fp16, int8 or w8a8"),
     };
 
     /// <summary>--denoiser-vram: how much video memory the diffusion model's
@@ -277,6 +279,13 @@ internal sealed class CommandLine
                 "fp32" => ComputePrecision.Float32,
                 "fp16" => ComputePrecision.Float16,
                 string other => Fail<ComputePrecision>($"--compute {other}: fp32 or fp16"),
+            },
+            DenoiserBackend = Value("--backend") switch
+            {
+                null or "auto" => DenoiserBackend.Auto,
+                "directml" => DenoiserBackend.DirectML,
+                "kernels" => DenoiserBackend.Kernels,
+                string other => Fail<DenoiserBackend>($"--backend {other}: auto, directml or kernels"),
             },
         };
         string? text = Value("--denoiser-vram");
@@ -375,6 +384,20 @@ internal sealed class CommandLine
             return Fail<ModelSampling>(exception is FileNotFoundException { FileName: string file }
                 ? $"{exception.Message}: {file}"
                 : exception.Message);
+        }
+    }
+
+    /// <summary>The pipeline's choice of backend for the device just opened:
+    /// kernels asked for on a device without them is a bad option too.</summary>
+    public static DenoiserBackend Backend(GenerationPipeline pipeline, DmlDevice device, GenerationOptions options)
+    {
+        try
+        {
+            return pipeline.ResolveBackend(device, options);
+        }
+        catch (ArgumentException exception)
+        {
+            return Fail<DenoiserBackend>(exception.Message);
         }
     }
 

@@ -30,6 +30,8 @@ internal static class Commands
             (device, _) => QuantProbe.Run(device!)),
         new Command("attnprobe", "attnprobe", Array.Empty<string>(), Array.Empty<string>(), true,
             (device, _) => AttentionProbe.Run(device!)),
+        new Command("kernelprobe", "kernelprobe", Array.Empty<string>(), Array.Empty<string>(), true,
+            (device, _) => KernelProbe.Run(device!)),
         // The text towers run on the CPU, so encode has no device to open.
         new Command("encode",
             "encode <prompt> [--dump file] [--dump-hidden file] [--clip-skip n] " +
@@ -48,7 +50,7 @@ internal static class Commands
         new Command("denoise",
             "denoise <prompt> [--size n | --width n --height n] [--sigma s] [--latent file] " +
             "[--seed n] [--dump file] [--context file] [--lora file[:weight] ...] [--denoiser-vram MiB] " +
-            "[--weights fp16|int8] [--compute fp32|fp16] " +
+            "[--weights fp16|int8|w8a8] [--compute fp32|fp16] [--backend auto|directml|kernels] " +
             CommandLine.ComponentUsage() + " --checkpoint file",
             DenoiseCommand.ValueOptions, Array.Empty<string>(), true,
             (device, line) => DenoiseCommand.Run(device!, line)),
@@ -57,8 +59,8 @@ internal static class Commands
             "[--steps n] [--seed n] [--count n] [--variation-seed n] [--variation-strength 0..1] " +
             "[--guidance g] [--sampler euler|euler-a|dpmpp-2m|dpmpp-2m-sde] " +
             "[--schedule leading|linspace|karras|exponential|ays] [--clip-skip n] [--out file] " +
-            CommandLine.ComponentUsage() + " [--denoiser-vram MiB|auto] [--weights fp16|int8] " +
-            "[--compute fp32|fp16] [--whole-vae] " +
+            CommandLine.ComponentUsage() + " [--denoiser-vram MiB|auto] [--weights fp16|int8|w8a8] " +
+            "[--compute fp32|fp16] [--backend auto|directml|kernels] [--whole-vae] " +
             "[--image file --strength 0..1] [--lora file[:weight] ...] [--lora-dir folder ...] " +
             "[--set name=text ...] [--snippet-dir folder ...] [--step text ...] " +
             "[--step-seeds same|continue] --checkpoint file",

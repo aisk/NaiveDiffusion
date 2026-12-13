@@ -1,4 +1,5 @@
 using NaiveDiffusion.Dml;
+using NaiveDiffusion.Graph;
 using NaiveDiffusion.Pipeline;
 using NaiveDiffusion.Sampling;
 using NaiveDiffusion.Text;
@@ -74,6 +75,8 @@ public sealed class Krea2Family : IModelFamily
     public bool SupportsWeights(WeightStorage weights) => true;
 
     public bool SupportsCompute(ComputePrecision compute) => true;
+
+    public bool SupportsKernels => true;
 
     public ComputePrecision DefaultCompute => ComputePrecision.Float16;
 
@@ -155,9 +158,7 @@ public sealed class Krea2Family : IModelFamily
         using LazyWeights parameters = weights.LoadDit(options.Loras);
         cancellation.ThrowIfCancellationRequested();
         var dit = new Krea2Dit(device, parameters, options.Height, options.Width,
-            ((Krea2Conditioning)conditioning).Rows, residentBudget,
-            options.DenoiserWeights == WeightStorage.Int8,
-            options.DenoiserCompute == ComputePrecision.Float16);
+            ((Krea2Conditioning)conditioning).Rows, ChainSettings.For(options, residentBudget));
         parameters.Dispose();
         return dit;
     }

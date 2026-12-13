@@ -4,6 +4,21 @@ using NaiveDiffusion.Tensors;
 
 namespace NaiveDiffusion.Graph;
 
+/// <summary>How a <see cref="ChainDenoiser"/> is built: how much of its
+/// weights may stay in video memory (all when null), whether the large
+/// matrices are int8, whether the blocks compute at half precision, whether
+/// they run on the hand-written kernels, and whether those quantize their
+/// half-precision activations too (W8A8).</summary>
+public sealed record ChainSettings(ulong? ResidentBudget = null, bool Int8Weights = false,
+    bool HalfCompute = false, bool Kernels = false, bool QuantizeActivations = false)
+{
+    /// <summary>The settings a run's options ask for, the backend already
+    /// resolved (<see cref="GenerationPipeline.ResolveBackend"/>).</summary>
+    public static ChainSettings For(GenerationOptions options, ulong? residentBudget) => new(
+        residentBudget, options.Int8Weights, options.DenoiserCompute == ComputePrecision.Float16,
+        options.DenoiserBackend == DenoiserBackend.Kernels, options.DenoiserWeights == WeightStorage.W8A8);
+}
+
 /// <summary>A denoiser that is a <see cref="GraphChain"/>: what the two
 /// transformer families share around their graphs — the chain's memory
 /// figures reported as the pipeline's, the build that releases the chain
@@ -21,10 +36,10 @@ public abstract class ChainDenoiser : IDenoiser
     /// <paramref name="stored"/> and build its links; a failure inside
     /// <paramref name="build"/> — out of memory, a shape that does not fit
     /// — releases what was made so the device goes on being usable.</summary>
-    protected void Build(DmlDevice device, HostDataType stored, ulong? residentBudget,
-        bool int8Weights, Action<GraphChain> build)
+    protected void Build(DmlDevice device, HostDataType stored, ChainSettings settings, Action<GraphChain> build)
     {
-        var chain = new GraphChain(device, stored, residentBudget, int8Weights);
+        var chain = new GraphChain(device, stored, settings.ResidentBudget, settings.Int8Weights,
+            settings.QuantizeActivations);
         try
         {
             build(chain);

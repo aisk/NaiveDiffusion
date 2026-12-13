@@ -52,31 +52,41 @@ public static class BlockQuantizer
         Parallel.For(0, rows, () => new float[columns], (row, _, values) =>
         {
             HostTensor.Widen(type, data.Span.Slice(row * rowBytes, rowBytes), values);
-            for (int block = 0; block < blocks; block++)
-            {
-                int start = block * BlockSize;
-                ReadOnlySpan<float> source = values.AsSpan(start, BlockSize);
-                float peak = MathF.Abs(TensorPrimitives.MaxMagnitude(source));
-
-                // The scale is stored at half precision, so the values are
-                // quantized against the scale as stored, not as computed;
-                // a block too small to give a nonzero half scale is zero.
-                Half scale = (Half)(peak / 127f);
-                float stored = (float)scale;
-                BinaryPrimitives.WriteHalfLittleEndian(
-                    scales.AsSpan((row * blocks + block) * sizeof(ushort)), scale);
-                if (stored == 0)
-                {
-                    continue;
-                }
-                QuantizeBlock(source, 1f / stored, quantized.AsSpan(row * columns + start, BlockSize));
-            }
+            QuantizeRow(values, quantized.AsSpan(row * columns, columns),
+                scales.AsSpan(row * blocks * sizeof(ushort), blocks * sizeof(ushort)));
             return values;
         }, _ => { });
 
         return (
             new HostTensor(HostDataType.Int8, new[] { rows, columns }, quantized),
             new HostTensor(HostDataType.Float16, new[] { rows, blocks }, scales));
+    }
+
+    /// <summary>One row, widened: its int8 values into <paramref name="quantized"/>
+    /// and its half-precision scales, one per block, into <paramref name="scales"/>.</summary>
+    public static void QuantizeRow(ReadOnlySpan<float> values, Span<byte> quantized, Span<byte> scales)
+    {
+        int blocks = values.Length / BlockSize;
+        for (int block = 0; block < blocks; block++)
+        {
+            int start = block * BlockSize;
+            ReadOnlySpan<float> source = values.Slice(start, BlockSize);
+            float peak = MathF.Abs(TensorPrimitives.MaxMagnitude(source));
+
+            // The scale is stored at half precision, so the values are
+            // quantized against the scale as stored, not as computed; a
+            // block too small to give a nonzero half scale is zero.
+            Half scale = (Half)(peak / 127f);
+            float stored = (float)scale;
+            BinaryPrimitives.WriteHalfLittleEndian(scales.Slice(block * sizeof(ushort)), scale);
+            Span<byte> output = quantized.Slice(start, BlockSize);
+            if (stored == 0)
+            {
+                output.Clear();
+                continue;
+            }
+            QuantizeBlock(source, 1f / stored, output);
+        }
     }
 
     /// <summary>One block: scale, round to nearest even, clamp to ±127. The

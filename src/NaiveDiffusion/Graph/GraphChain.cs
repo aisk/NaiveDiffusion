@@ -1,4 +1,5 @@
 using NaiveDiffusion.Dml;
+using NaiveDiffusion.Kernels;
 using NaiveDiffusion.Tensors;
 
 namespace NaiveDiffusion.Graph;
@@ -22,7 +23,8 @@ public sealed class GraphChain : IDisposable
 {
     private sealed class Link
     {
-        public required ModelBuilder Model { get; init; }
+        public ModelBuilder? Model { get; init; }
+        public KernelLink? Kernels { get; init; }
         public required string[] Inputs { get; init; }
         public required string[] Outputs { get; init; }
         public required string[] DropAfter { get; init; }
@@ -62,16 +64,30 @@ public sealed class GraphChain : IDisposable
     private ulong _residentSoFar;
 
     public GraphChain(DmlDevice device, HostDataType dataType, ulong? residentBudget = null,
-        bool int8Weights = false)
+        bool int8Weights = false, bool quantizeActivations = false)
     {
         _device = device;
         _dataType = dataType;
         _int8Weights = int8Weights;
+        _quantizeActivations = int8Weights && quantizeActivations;
         _residentBudget = residentBudget;
         _current = new ModelBuilder(device, dataType, int8Weights);
     }
 
     private readonly bool _int8Weights;
+    private readonly bool _quantizeActivations;
+
+    private KernelOps? _ops;
+
+    /// <summary>A builder for a kernel link's weights, stored as this
+    /// chain's are; <paramref name="half"/> is whether the link computes at
+    /// half precision, the only precision whose activations W8A8 quantizes.</summary>
+    internal KernelWeightsBuilder KernelWeights(bool half) =>
+        new(_int8Weights, _quantizeActivations && half);
+
+    /// <summary>Upload a kernel link's weights, resident while the chain's
+    /// budget lasts and streamed after.</summary>
+    internal KernelWeights Upload(KernelWeightsBuilder builder) => builder.Upload(_device, PlaceResident);
 
     /// <summary>The graph under construction: where layers go until the next cut.</summary>
     public ModelBuilder Current => _current;
@@ -169,15 +185,7 @@ public sealed class GraphChain : IDisposable
         }
 
         ModelBuilder model = _current;
-        model.Compile(outputs, streamWhen: persistent =>
-        {
-            if (_residentBudget is null || _residentSoFar + persistent <= _residentBudget)
-            {
-                _residentSoFar += persistent;
-                return false;
-            }
-            return true;
-        });
+        model.Compile(outputs, streamWhen: persistent => !PlaceResident(persistent));
         _maxTemporary = Math.Max(_maxTemporary, model.TemporarySize);
         // The link's host copies — weights merged or converted on the way in —
         // are garbage now that they are uploaded. Left to itself the GC lets
@@ -199,6 +207,46 @@ public sealed class GraphChain : IDisposable
         _values.Clear();
         _produced.Clear();
         _dropped.Clear();
+    }
+
+    /// <summary>Whether a link of <paramref name="bytes"/> of weights built
+    /// now keeps them in video memory under the resident budget (and takes
+    /// them out of it) or in system memory.</summary>
+    private bool PlaceResident(ulong bytes)
+    {
+        if (_residentBudget is null || _residentSoFar + bytes <= _residentBudget)
+        {
+            _residentSoFar += bytes;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Add a link of hand-written kernels, which reads the named
+    /// values and may update them in place. The graph under construction
+    /// must be empty: cut it first.</summary>
+    internal void AddKernels(KernelLink link)
+    {
+        if (_produced.Count != 0 || _currentInputs.Count != 0)
+        {
+            throw new InvalidOperationException("cut the graph before adding a kernel link");
+        }
+        foreach (string name in link.Reads)
+        {
+            if (!_shapes.ContainsKey(name))
+            {
+                throw new ArgumentException($"{name} is not a live value");
+            }
+        }
+        // As after a graph (see Cut): the block's host copies are garbage now.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: false);
+        _links.Add(new Link
+        {
+            Kernels = link,
+            Inputs = link.Reads.ToArray(),
+            Outputs = Array.Empty<string>(),
+            DropAfter = Array.Empty<string>(),
+        });
     }
 
     /// <summary>Cut the last link and say which value <see cref="Run"/> returns.</summary>
@@ -239,6 +287,22 @@ public sealed class GraphChain : IDisposable
             _device.TemporaryFloor = _maxTemporary;
             foreach (Link link in _links)
             {
+                if (link.Kernels is KernelLink kernels)
+                {
+                    try
+                    {
+                        kernels.Run(_ops ??= new KernelOps(_device), name => live.TryGetValue(name, out DeviceTensor? value)
+                            ? value
+                            : throw new InvalidOperationException($"{name} was not supplied"));
+                    }
+                    catch
+                    {
+                        _device.AbandonRecording();
+                        throw;
+                    }
+                    _device.SubmitKernels("kernels");
+                    continue;
+                }
                 var arguments = new DeviceTensor[link.Inputs.Length];
                 for (int i = 0; i < arguments.Length; i++)
                 {
@@ -249,7 +313,7 @@ public sealed class GraphChain : IDisposable
                     arguments[i] = argument;
                 }
 
-                DeviceTensor[] outputs = link.Model.RunOnDevice(arguments);
+                DeviceTensor[] outputs = link.Model!.RunOnDevice(arguments);
                 for (int i = 0; i < outputs.Length; i++)
                 {
                     // Renaming over a value replaces it; the dispatch that read
@@ -282,12 +346,14 @@ public sealed class GraphChain : IDisposable
     }
 
     /// <summary>Video memory the links' weights would occupy all resident.</summary>
-    public ulong PersistentBytes => _links.Aggregate(0UL, (total, link) => total + link.Model.PersistentBytes);
+    public ulong PersistentBytes => _links.Aggregate(0UL, (total, link) =>
+        total + (link.Model?.PersistentBytes ?? link.Kernels!.PersistentBytes));
 
     /// <summary>Of those, the bytes kept in system memory and read across the
     /// bus on every run.</summary>
-    public ulong StreamedBytes => _links.Where(link => link.Model.Compiled.Streamed)
-        .Aggregate(0UL, (total, link) => total + link.Model.PersistentBytes);
+    public ulong StreamedBytes => _links.Aggregate(0UL, (total, link) => total + (link.Model is ModelBuilder model
+        ? (model.Compiled.Streamed ? model.PersistentBytes : 0)
+        : link.Kernels!.StreamedBytes));
 
     /// <summary>And the bytes that are in video memory.</summary>
     public ulong ResidentBytes => PersistentBytes - StreamedBytes;
@@ -301,7 +367,8 @@ public sealed class GraphChain : IDisposable
     {
         foreach (Link link in _links)
         {
-            link.Model.Dispose();
+            link.Model?.Dispose();
+            link.Kernels?.Dispose();
         }
         _links.Clear();
         _current.Dispose();

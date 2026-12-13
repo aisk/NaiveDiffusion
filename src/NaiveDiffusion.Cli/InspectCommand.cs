@@ -39,7 +39,7 @@ internal static class InspectCommand
         {
             CommandLine.Fail($"--weights {storage.Label()}: {family.Name} cannot store its weights so");
         }
-        bool int8 = storage == WeightStorage.Int8;
+        bool int8 = storage != WeightStorage.Float16;
 
         var clock = Stopwatch.StartNew();
         var losses = new List<(string Name, NarrowingLoss Loss)>();

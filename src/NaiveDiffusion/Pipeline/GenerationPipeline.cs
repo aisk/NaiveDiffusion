@@ -202,6 +202,21 @@ public sealed class GenerationPipeline
                 string.Join(" or ", Enum.GetValues<WeightStorage>()
                     .Where(_family.SupportsWeights).Select(weights => weights.Label())));
         }
+        if (options.DenoiserBackend == DenoiserBackend.Kernels && !_family.SupportsKernels)
+        {
+            throw new ArgumentException($"{_family.Name} has no build on the kernels; it runs on directml");
+        }
+        if (options.DenoiserWeights == WeightStorage.W8A8)
+        {
+            if (options.DenoiserBackend == DenoiserBackend.DirectML)
+            {
+                throw new ArgumentException("w8a8 weights run on the kernels only, not on directml");
+            }
+            if (options.DenoiserCompute != ComputePrecision.Float16)
+            {
+                throw new ArgumentException("w8a8 weights compute at fp16 only");
+            }
+        }
         if (!_family.SupportsCompute(options.DenoiserCompute))
         {
             throw new ArgumentException(
@@ -383,6 +398,33 @@ public sealed class GenerationPipeline
     public static void ReleaseHostWeights() =>
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 
+    /// <summary>What runs the diffusion model on <paramref name="device"/>:
+    /// <see cref="DenoiserBackend.Auto"/> made definite — the kernels where
+    /// the family has them and the device runs them, DirectML otherwise.
+    /// Kernels insisted on (by <see cref="DenoiserBackend.Kernels"/> or
+    /// <see cref="WeightStorage.W8A8"/>) on a device without them are
+    /// refused, as an <see cref="ArgumentException"/>; a front end asks
+    /// before it starts a run.</summary>
+    public DenoiserBackend ResolveBackend(DmlDevice device, GenerationOptions options)
+    {
+        if (options.DenoiserBackend == DenoiserBackend.DirectML || !_family.SupportsKernels)
+        {
+            return DenoiserBackend.DirectML;
+        }
+        if (device.Kernels.Supported)
+        {
+            return DenoiserBackend.Kernels;
+        }
+        if (options.DenoiserBackend == DenoiserBackend.Kernels || options.DenoiserWeights == WeightStorage.W8A8)
+        {
+            throw new ArgumentException(
+                $"{device.AdapterName} cannot run the kernels: they need shader model 6.4, 16-bit arithmetic " +
+                "and waves of 32 lanes or more" +
+                (options.DenoiserWeights == WeightStorage.W8A8 ? ", and w8a8 runs on nothing else" : ""));
+        }
+        return DenoiserBackend.DirectML;
+    }
+
     /// <summary>The denoiser for this run, its resident budget resolved
     /// first: the figure the options give, or one taken from what the card
     /// has free right now when they ask for that — now, because the previous
@@ -392,6 +434,8 @@ public sealed class GenerationPipeline
     public IDenoiser BuildDenoiser(DmlDevice device, GenerationOptions options,
         Conditioning conditioning, CancellationToken cancellation)
     {
+        options = options with { DenoiserBackend = ResolveBackend(device, options) };
+        device.Sample($"denoiser backend: {options.DenoiserBackend.Label()}");
         ulong? budget = options.DenoiserResidentBytes;
         if (budget is null && options.DenoiserAutoBudget)
         {
