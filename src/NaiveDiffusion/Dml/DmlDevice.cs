@@ -930,6 +930,7 @@ public sealed unsafe class DmlDevice : IDisposable
     private void ExecuteAndWait(string what)
     {
         _list.Close();
+        _listClosed = true;
 
         // Taken before the submission, not after it. DXGI's usage figures lag,
         // so a reading at the instant a dispatch completes can still describe
@@ -952,6 +953,7 @@ public sealed unsafe class DmlDevice : IDisposable
                 // has to be empty and open for the next recording.
                 _allocator.Reset();
                 _list.Reset(_allocator);
+                _listClosed = false;
                 _boundRootSignature = null;
                 _boundPipeline = null;
                 _windowBound = false;
@@ -980,6 +982,7 @@ public sealed unsafe class DmlDevice : IDisposable
 
         _allocator.Reset();
         _list.Reset(_allocator);
+        _listClosed = false;
         _boundRootSignature = null;
         _boundPipeline = null;
         _windowBound = false;
@@ -1090,21 +1093,35 @@ public sealed unsafe class DmlDevice : IDisposable
     private bool _windowBound;
     private bool _recordingKernels;
 
+    // Set between a submission closing the list and resetting it: a failed
+    // submission leaves it closed, and closing it again would throw.
+    private bool _listClosed;
+
     /// <summary>Throw away whatever has been recorded since the last
     /// submission: a kernel link that failed partway must not leave
     /// dispatches behind for the next submission to run against buffers
     /// that are gone by then.</summary>
     internal void AbandonRecording()
     {
-        _list.Close();
-        _allocator.Reset();
-        _list.Reset(_allocator);
         _residencySet.Clear();
         _boundRootSignature = null;
         _boundPipeline = null;
         _windowBound = false;
         _recordingKernels = false;
         _recordedKernelSeconds = 0;
+        // A lost device has nothing left to reuse, and resetting its list
+        // would only throw over the failure that is being reported.
+        if (_d3dDevice.DeviceRemovedReason.Failure)
+        {
+            return;
+        }
+        if (!_listClosed)
+        {
+            _list.Close();
+        }
+        _allocator.Reset();
+        _list.Reset(_allocator);
+        _listClosed = false;
     }
 
     /// <summary>How long one submission of kernels may be estimated to run.

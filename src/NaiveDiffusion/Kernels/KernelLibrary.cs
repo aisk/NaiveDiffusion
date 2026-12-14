@@ -160,7 +160,7 @@ internal readonly record struct GpuView(ID3D12Resource Resource, ulong Offset, u
 
     public GpuView Slice(ulong offset, ulong length)
     {
-        if (offset + length > Length || offset % 4 != 0)
+        if (offset > Length || length > Length - offset || offset % 4 != 0)
         {
             throw new ArgumentOutOfRangeException(nameof(offset),
                 $"{offset}+{length} does not fit a view of {Length} bytes");
@@ -169,5 +169,8 @@ internal readonly record struct GpuView(ID3D12Resource Resource, ulong Offset, u
     }
 
     /// <summary>The view from <paramref name="offset"/> bytes on.</summary>
-    public GpuView From(long offset) => Slice((ulong)offset, Length - (ulong)offset);
+    public GpuView From(long offset) => offset >= 0 && (ulong)offset <= Length
+        ? Slice((ulong)offset, Length - (ulong)offset)
+        : throw new ArgumentOutOfRangeException(nameof(offset),
+            $"{offset} is outside a view of {Length} bytes");
 }

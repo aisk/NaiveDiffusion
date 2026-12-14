@@ -59,7 +59,8 @@ public sealed record BackendTimings(double KernelGemm, double KernelAttention, d
 public static class BackendBenchmark
 {
     /// <summary>Where measurements are kept between runs, keyed by
-    /// <see cref="DmlDevice.AdapterKey"/>. Null keeps nothing on disk.</summary>
+    /// <see cref="DmlDevice.AdapterKey"/> and <see cref="Revision"/>. Null
+    /// keeps nothing on disk.</summary>
     public static string? StorePath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "NaiveDiffusion", "backends.json");
@@ -70,6 +71,7 @@ public static class BackendBenchmark
     /// the rates they keep each submission short by.</summary>
     public static BackendTimings For(DmlDevice device, bool remeasure = false)
     {
+        string key = $"{device.AdapterKey}/{Revision}";
         KernelLibrary library = device.Kernels;
         if (!library.Supported)
         {
@@ -79,17 +81,22 @@ public static class BackendBenchmark
         {
             return known;
         }
-        BackendTimings? timings = remeasure ? null : Load(StorePath, device.AdapterKey);
+        BackendTimings? timings = remeasure ? null : Load(StorePath, key);
         if (timings is null)
         {
             timings = Measure(device);
             device.Sample($"backend benchmark: {timings}");
-            Save(StorePath, device.AdapterKey, timings);
+            Save(StorePath, key, timings);
         }
         library.Timings = timings;
         library.Rates = timings.Rates;
         return timings;
     }
+
+    /// <summary>Part of the key timings are kept under: raised whenever a
+    /// change to the kernels or to what is measured makes the timings kept
+    /// so far stale, so each adapter measures again once.</summary>
+    internal const int Revision = 2;
 
     /// <summary>The timings kept at <paramref name="path"/> for
     /// <paramref name="key"/>; null when there are none or the file cannot
@@ -103,7 +110,8 @@ public static class BackendBenchmark
     }
 
     /// <summary>Keep <paramref name="timings"/> for <paramref name="key"/>;
-    /// timings that cannot be true are not kept.</summary>
+    /// timings that cannot be true are not kept. Failing to write only
+    /// means measuring again next time, so it does not stop a run.</summary>
     internal static void Save(string? path, string key, BackendTimings timings)
     {
         if (path is null || !Valid(timings))
@@ -112,10 +120,24 @@ public static class BackendBenchmark
         }
         Dictionary<string, BackendTimings> all = ReadAll(path) ?? new(StringComparer.Ordinal);
         all[key] = timings;
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(all, BackendTimingsJsonContext.Default.DictionaryStringBackendTimings));
-        File.Move(temporary, path, overwrite: true);
+        // Per process: the app and the command line may measure at once.
+        string temporary = $"{path}.{Environment.ProcessId}.tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(temporary, JsonSerializer.Serialize(all, BackendTimingsJsonContext.Default.DictionaryStringBackendTimings));
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     private static Dictionary<string, BackendTimings>? ReadAll(string? path)
@@ -134,8 +156,8 @@ public static class BackendBenchmark
         }
     }
 
-    private static bool Valid(BackendTimings timings) =>
-        new[] { timings.KernelGemm, timings.KernelAttention, timings.DirectMLGemm, timings.DirectMLAttention }
+    private static bool Valid(BackendTimings? timings) =>
+        timings is not null && new[] { timings.KernelGemm, timings.KernelAttention, timings.DirectMLGemm, timings.DirectMLAttention }
             .All(seconds => double.IsFinite(seconds) && seconds > 0);
 
     private static BackendTimings Measure(DmlDevice device)

@@ -122,7 +122,9 @@ public sealed record GenerationOptions
     /// or the hand-written compute kernels, which compute the same things
     /// faster and build without compiling graphs. <see cref="DenoiserBackend.Auto"/>
     /// takes the kernels where both the family
-    /// (<see cref="IModelFamily.SupportsKernels"/>) and the device have them;
+    /// (<see cref="IModelFamily.SupportsKernels"/>) and the device have them
+    /// and a short benchmark on the device finds them faster
+    /// (<see cref="GenerationPipeline.ResolveBackend"/>);
     /// <see cref="DenoiserBackend.Kernels"/> insists, and a device without
     /// them refuses the build.</summary>
     public DenoiserBackend DenoiserBackend { get; init; } = DenoiserBackend.Auto;

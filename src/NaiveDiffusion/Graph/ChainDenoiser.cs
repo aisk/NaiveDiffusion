@@ -14,12 +14,13 @@ public sealed record ChainSettings(ulong? ResidentBudget = null, bool Int8Weight
 {
     /// <summary>The settings a run's options ask for, the backend already
     /// resolved (<see cref="GenerationPipeline.ResolveBackend"/>).</summary>
-    public static ChainSettings For(GenerationOptions options, ulong? residentBudget) => new(
-        residentBudget, options.Int8Weights, options.DenoiserCompute == ComputePrecision.Float16,
-        options.DenoiserBackend == DenoiserBackend.Kernels, options.DenoiserWeights == WeightStorage.W8A8);
+    public static ChainSettings For(GenerationOptions options, ulong? residentBudget) => options.DenoiserBackend == DenoiserBackend.Auto
+        ? throw new ArgumentException("resolve the backend before building", nameof(options))
+        : new(residentBudget, options.Int8Weights, options.DenoiserCompute == ComputePrecision.Float16,
+            options.DenoiserBackend == DenoiserBackend.Kernels, options.DenoiserWeights == WeightStorage.W8A8);
 }
 
-/// <summary>A denoiser that is a <see cref="GraphChain"/>: what the two
+/// <summary>A denoiser that is a <see cref="GraphChain"/>: what the
 /// transformer families share around their graphs — the chain's memory
 /// figures reported as the pipeline's, the build that releases the chain
 /// when it fails part way, and the disposal. The subclass decides its

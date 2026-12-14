@@ -107,9 +107,10 @@ public sealed class AnimaFamily : IModelFamily
     /// is a multiple of 64 at the usual sizes; nothing to advise.</summary>
     public bool SizeWastesMemory(int height, int width) => false;
 
-    /// <summary>2048 MiB measured for the transformer at 1024²: its blocks
-    /// compute at single precision (see <see cref="AnimaDit"/>), four times
-    /// what the UNet takes at half.</summary>
+    /// <summary>2048 MiB measured for the transformer at 1024² with its
+    /// blocks computing at single precision (see <see cref="AnimaDit"/>),
+    /// four times what the UNet takes at half. Kept for half precision too,
+    /// which needs less: the budget errs toward room to spare.</summary>
     public ulong DenoiserScratchBytes(GenerationOptions options) => DenoiserBudget.ScaleScratch(
         2048UL << 20, options.Height, options.Width);
 

@@ -26,6 +26,17 @@ internal readonly record struct RowVectors(GpuView Buffer, int First, int Second
 {
     public static RowVectors Uniform(GpuView buffer, int offset, GpuView? added = null, int addedOffset = 0) =>
         new(buffer, offset, offset, int.MaxValue, added, addedOffset);
+
+    /// <summary>Throw unless every vector of <paramref name="width"/>
+    /// floats lies inside its buffer.</summary>
+    public void Require(int width, string what)
+    {
+        KernelOps.Require(Buffer, ((ulong)Math.Max(First, Second) + (ulong)width) * 4, what);
+        if (Added is GpuView added)
+        {
+            KernelOps.Require(added, ((ulong)AddedOffset + (ulong)width) * 4, what + " (added)");
+        }
+    }
 }
 
 /// <summary>The hand-written kernels as calls: each records one or more
@@ -67,7 +78,7 @@ internal sealed class KernelOps
         _device.Rent(DmlTensorDesc.Packed(DmlTensorDesc.ToDataType(type),
             shape.Select(extent => checked((uint)extent)).ToArray()));
 
-    private static void Require(GpuView view, ulong bytes, string what)
+    internal static void Require(GpuView view, ulong bytes, string what)
     {
         if (view.Length < bytes)
         {
@@ -182,6 +193,22 @@ internal sealed class KernelOps
         int outColumns = epilogue == 2 ? n / 2 : n;
         int outElement = epilogue == 1 ? 4 : element;
         Require(y, (ulong)(((long)(m - 1) * ldy + outColumns) * outElement), "y");
+        if (w.Int8)
+        {
+            Require(w.Scales, (ulong)n * (ulong)(k / 32) * 2, "w scales");
+        }
+        if (activationScales is GpuView xs)
+        {
+            Require(xs, (ulong)m * (ulong)(k / 32) * 4, "x scales");
+        }
+        if (epilogue == 1)
+        {
+            gate.Require(n, "gate");
+        }
+        if (bias is (GpuView biasBuffer, int biasOffset))
+        {
+            Require(biasBuffer, ((ulong)biasOffset + (ulong)n) * 4, "bias");
+        }
         if (epilogue == 2 && n % (2 * SwiGluBlock) != 0)
         {
             throw new ArgumentException($"a SwiGLU product needs a multiple of {2 * SwiGluBlock} rows");
@@ -264,6 +291,12 @@ internal sealed class KernelOps
         }
         Require(x, (ulong)(((long)(rows - 1) * ldx + width) * 4), "x");
         Require(y, (ulong)(((long)(rows - 1) * ldy + width) * (half ? 2 : 4)), "y");
+        scale.Require(width, "scale");
+        shift?.Require(width, "shift");
+        if (rmsWeight is GpuView weight)
+        {
+            Require(weight, (ulong)width * 4, "rms weight");
+        }
         if (shift is RowVectors s && (s.Added is null) != (scale.Added is null) ||
             shift is RowVectors t && t.Split != scale.Split || !ReferenceEquals(shift?.Buffer.Resource ?? scale.Buffer.Resource, scale.Buffer.Resource))
         {
@@ -286,7 +319,7 @@ internal sealed class KernelOps
         (uint gx, uint gy) = Fold(rows);
         uint[] constants =
         {
-            (uint)rows, (uint)width, (uint)ldx, (uint)ldy, (uint)Math.Min(scale.Split, int.MaxValue),
+            (uint)rows, (uint)width, (uint)ldx, (uint)ldy, (uint)scale.Split,
             (uint)scale.First, (uint)scale.Second, (uint)(shift?.First ?? 0), (uint)(shift?.Second ?? 0),
             (uint)scale.AddedOffset, (uint)(shift?.AddedOffset ?? 0), BitConverter.SingleToUInt32Bits(epsilon), gx,
         };
@@ -311,6 +344,13 @@ internal sealed class KernelOps
         if (rows > 65535)
         {
             throw new ArgumentException($"{rows} rows is too many for one head-norm dispatch");
+        }
+        Require(weights, (qHeads < heads ? 256UL : 128UL) * 4, "norm weights");
+        if (rope is (GpuView cos, GpuView sin, int row0))
+        {
+            ulong table = ((ulong)row0 + (ulong)rows) * 64 * 4;
+            Require(cos, table, "cos");
+            Require(sin, table, "sin");
         }
         var defines = new List<(string, object)> { ("INHALF", inHalf ? 1 : 0), ("OUTHALF", outHalf ? 1 : 0) };
         if (rope is not null)
@@ -370,6 +410,14 @@ internal sealed class KernelOps
         Require(k, (ulong)(((long)(keys - 1) * kStride + kvHeads * headSize) * element), "k");
         Require(v, (ulong)(((long)(keys - 1) * vStride + kvHeads * headSize) * element), "v");
         Require(o, (ulong)(((long)(queries - 1) * oStride + heads * headSize) * element), "o");
+        if (limit is KeyLimit keyLimit)
+        {
+            Require(keyLimit.Buffer, ((ulong)keyLimit.Index + 1) * 4, "key limit");
+        }
+        if (gate is (GpuView gateBuffer, int gateStride, int gateColumn))
+        {
+            Require(gateBuffer, (ulong)(((long)(queries - 1) * gateStride + gateColumn + heads * headSize) * element), "gate");
+        }
         if (q.Offset % 16 != 0 || k.Offset % 16 != 0 || v.Offset % 16 != 0 ||
             qStride % 8 != 0 || kStride % 8 != 0 || vStride % 8 != 0)
         {

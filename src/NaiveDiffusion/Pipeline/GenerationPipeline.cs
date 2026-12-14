@@ -523,25 +523,26 @@ public sealed class GenerationPipeline
         if (cached is not null)
         {
             denoiser = cached;
-            device.Sample("denoiser reused");
         }
         else
         {
             report(Stage.BuildingDenoiser);
             denoiser = BuildDenoiser(device, options, conditioning, cancellation);
-            device.Sample("denoiser built");
         }
-        device.Sample($"denoiser: {denoiser.GraphCount} graphs, {denoiser.PersistentBytes >> 20} MiB " +
-                      $"of weights, {denoiser.StreamedBytes >> 20} MiB streamed, " +
-                      $"{denoiser.TemporaryBytes >> 20} MiB scratch");
 
         // A device failure leaves the compiled graphs in a state nothing should
         // be reused from. Cancellation does not — the model is untouched, and
         // cancelling to change a setting and going again is exactly the case
-        // worth keeping it for.
+        // worth keeping it for. From here on the model is this method's to
+        // give back or dispose, whatever throws — reading the memory figures
+        // included, which fails once the device is lost.
         bool broken = false;
         try
         {
+            device.Sample(cached is not null ? "denoiser reused" : "denoiser built");
+            device.Sample($"denoiser: {denoiser.GraphCount} graphs, {denoiser.PersistentBytes >> 20} MiB " +
+                          $"of weights, {denoiser.StreamedBytes >> 20} MiB streamed, " +
+                          $"{denoiser.TemporaryBytes >> 20} MiB scratch");
             var sampled = new float[]?[seeds.Count];
             for (int image = 0; image < seeds.Count; image++)
             {

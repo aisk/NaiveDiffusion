@@ -97,6 +97,25 @@ public class BackendBenchmarkTests
     }
 
     [Test]
+    public void ANullEntryIsMeasuredAgain()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        File.WriteAllText(_path, """{ "key": null }""");
+        Assert.That(BackendBenchmark.Load(_path, "key"), Is.Null);
+    }
+
+    [Test]
+    public void AStoreThatCannotBeWrittenDoesNotStopTheRun()
+    {
+        // The store's folder is a file: creating it fails.
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        string blocked = Path.Combine(Path.GetDirectoryName(_path)!, "file", "backends.json");
+        File.WriteAllText(Path.GetDirectoryName(blocked)!, "");
+        Assert.DoesNotThrow(() => BackendBenchmark.Save(blocked, "key", new BackendTimings(1, 2, 3, 4)));
+        Assert.That(BackendBenchmark.Load(blocked, "key"), Is.Null);
+    }
+
+    [Test]
     public void NoPathKeepsNothing()
     {
         Assert.DoesNotThrow(() => BackendBenchmark.Save(null, "key", new BackendTimings(1, 2, 3, 4)));
