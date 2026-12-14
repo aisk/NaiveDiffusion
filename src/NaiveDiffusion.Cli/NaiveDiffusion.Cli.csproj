@@ -7,10 +7,35 @@
     <Nullable>enable</Nullable>
     <RootNamespace>NaiveDiffusion.Cli</RootNamespace>
     <Platforms>x64;ARM64</Platforms>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Not while packing: the tool's outer pack runs without one and packs
+         each of ToolPackageRuntimeIdentifiers itself. -->
+    <RuntimeIdentifier Condition="'$(_IsPacking)' != 'true'">win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
+
+  <!-- A .NET tool, run as naivediffusion. Only x64 for now: an Arm64 build
+       compiles but has never been run. -->
+  <PropertyGroup>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>naivediffusion</ToolCommandName>
+    <ToolPackageRuntimeIdentifiers>win-x64</ToolPackageRuntimeIdentifiers>
+    <RuntimeIdentifiers>$(ToolPackageRuntimeIdentifiers)</RuntimeIdentifiers>
+    <PackageId>NaiveDiffusion.Cli</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>An Long</Authors>
+    <Description>Command-line text-to-image on DirectML: SDXL, Anima, Qwen-Image 2.1 and Krea 2 from ComfyUI's safetensors files.</Description>
+    <PackageTags>stable-diffusion;sdxl;directml;diffusion;safetensors;text-to-image;cli</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/aisk/NaiveDiffusion</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/aisk/NaiveDiffusion</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NaiveDiffusion\NaiveDiffusion.csproj" />

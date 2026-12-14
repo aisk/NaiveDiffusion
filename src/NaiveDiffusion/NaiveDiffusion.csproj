@@ -13,8 +13,11 @@
     <PackageId>NaiveDiffusion</PackageId>
     <Version>0.1.0</Version>
     <Authors>An Long</Authors>
-    <Description>SDXL, Anima and Qwen-Image inference on DirectML, in plain C#.</Description>
-    <PackageTags>stable-diffusion;sdxl;directml;diffusion;safetensors</PackageTags>
+    <Description>Text-to-image on DirectML in plain C#: SDXL, Anima, Qwen-Image 2.1 and Krea 2 from ComfyUI's safetensors files.</Description>
+    <PackageTags>stable-diffusion;sdxl;directml;diffusion;safetensors;text-to-image</PackageTags>
+    <PackageProjectUrl>https://github.com/aisk/NaiveDiffusion</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/aisk/NaiveDiffusion</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
@@ -46,17 +49,35 @@
   </ItemGroup>
 
   <!-- One DirectML per architecture, at the output root where the Vortice
-       resolver's fallback loads it. -->
+       resolver's fallback loads it. The package carries both architectures
+       as native assets instead, which land at the output root of an app
+       built for one runtime and under runtimes\<rid>\native\ otherwise,
+       where the resolver looks first. -->
   <PropertyGroup>
     <DirectMLArch>x64</DirectMLArch>
     <DirectMLArch Condition="'$(Platform)' == 'ARM64'">arm64</DirectMLArch>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="$(PkgVortice_DirectML)\runtimes\win-$(DirectMLArch)\DirectML.dll"
-             Link="DirectML.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+             Link="DirectML.dll" CopyToOutputDirectory="PreserveNewest" Visible="false"
+             PackagePath="runtimes\win-$(DirectMLArch)\native\" />
     <Content Include="$(PkgVortice_DirectML)\runtimes\win-$(DirectMLArch)\DirectML.Debug.dll"
-             Link="DirectML.Debug.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+             Link="DirectML.Debug.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" Pack="false" />
   </ItemGroup>
+  <!-- The other architecture's DirectML and the license, added at pack time:
+       an item for a file another item already packs or excludes is dropped. -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackDirectML</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+  <Target Name="PackDirectML">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(PkgVortice_DirectML)\runtimes\win-x64\DirectML.dll" PackagePath="runtimes\win-x64\native\"
+                              Condition="'$(DirectMLArch)' != 'x64'" />
+      <TfmSpecificPackageFile Include="$(PkgVortice_DirectML)\runtimes\win-arm64\DirectML.dll" PackagePath="runtimes\win-arm64\native\"
+                              Condition="'$(DirectMLArch)' != 'arm64'" />
+      <TfmSpecificPackageFile Include="$(PkgVortice_DirectML)\runtimes\LICENSE.txt" PackagePath="runtimes\DirectML-LICENSE.txt" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <!-- OpenAI CLIP's standard BPE vocabulary, identical for both SDXL

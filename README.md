@@ -1,6 +1,6 @@
 # NaiveDiffusion
 
-<img src="assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
+<img src="https://raw.githubusercontent.com/aisk/NaiveDiffusion/master/assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
 
 Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. Where a short benchmark finds them faster than DirectML the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast on a Radeon RX 6800. The benchmark takes a couple of seconds the first time and is kept per adapter and driver.
 
@@ -18,6 +18,10 @@ Windows only, .NET 10.
 <br clear="right">
 
 ## Usage
+
+```
+dotnet add package NaiveDiffusion
+```
 
 The picture above came out of this, with Qwen-Image 2.1.
 
@@ -82,13 +86,13 @@ Loras = new[] { new LoraSpec("turbo8_lora.safetensors", 1f) },
 ## Command line
 
 ```
-cd src/NaiveDiffusion.Cli
-dotnet run -c Release -- devices
-dotnet run -c Release -- generate "1girl, hatsune miku" --size 1024 --steps 20 --seed 1 --checkpoint model.safetensors
-dotnet run -c Release -- generate "1girl, hatsune miku" --lora style.safetensors:0.8 --checkpoint model.safetensors
+dotnet tool install -g NaiveDiffusion.Cli
+naivediffusion devices
+naivediffusion generate "1girl, hatsune miku" --size 1024 --steps 20 --seed 1 --checkpoint model.safetensors
+naivediffusion generate "1girl, hatsune miku" --lora style.safetensors:0.8 --checkpoint model.safetensors
 ```
 
-Run it without arguments for the full list of commands. `smoke` checks the graph layers against a CPU reference and needs no model.
+Run it without arguments for the full list of commands. The checks and dumps for working on the library itself are under `naivediffusion debug`, and `naivediffusion debug smoke` checks the graph layers against a CPU reference without a model. The tool is x64 only for now.
 
 ## Performance
 
@@ -130,7 +134,7 @@ dotnet build
 dotnet test
 ```
 
-The tests don't touch the GPU.
+The tests don't touch the GPU. From a checkout the command line runs as `dotnet run -c Release --project src/NaiveDiffusion.Cli -- generate ...`.
 
 ## License
 
