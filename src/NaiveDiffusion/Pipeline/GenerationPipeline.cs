@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using NaiveDiffusion.Dml;
 using NaiveDiffusion.Images;
+using NaiveDiffusion.Kernels;
 using NaiveDiffusion.Models;
 using NaiveDiffusion.Sampling;
 using NaiveDiffusion.Tensors;
@@ -400,7 +401,9 @@ public sealed class GenerationPipeline
 
     /// <summary>What runs the diffusion model on <paramref name="device"/>:
     /// <see cref="DenoiserBackend.Auto"/> made definite — the kernels where
-    /// the family has them and the device runs them, DirectML otherwise.
+    /// the family has them, the device runs them and they measured faster
+    /// than DirectML on it (<see cref="BackendBenchmark"/>, a few seconds once
+    /// per adapter and driver), DirectML otherwise.
     /// Kernels insisted on (by <see cref="DenoiserBackend.Kernels"/> or
     /// <see cref="WeightStorage.W8A8"/>) on a device without them are
     /// refused, as an <see cref="ArgumentException"/>; a front end asks
@@ -411,11 +414,16 @@ public sealed class GenerationPipeline
         {
             return DenoiserBackend.DirectML;
         }
+        bool insisted = options.DenoiserBackend == DenoiserBackend.Kernels ||
+                        options.DenoiserWeights == WeightStorage.W8A8;
         if (device.Kernels.Supported)
         {
-            return DenoiserBackend.Kernels;
+            // Measured even when insisted on: the rates keep the kernels'
+            // submissions short.
+            BackendTimings timings = BackendBenchmark.For(device);
+            return insisted || timings.KernelsFaster ? DenoiserBackend.Kernels : DenoiserBackend.DirectML;
         }
-        if (options.DenoiserBackend == DenoiserBackend.Kernels || options.DenoiserWeights == WeightStorage.W8A8)
+        if (insisted)
         {
             throw new ArgumentException(
                 $"{device.AdapterName} cannot run the kernels: they need shader model 6.4, 16-bit arithmetic " +

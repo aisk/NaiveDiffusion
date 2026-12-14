@@ -31,6 +31,7 @@ cbuffer Constants : register(b0)
     uint limitBias;
     uint gStride;
     uint gColumn;
+    uint queryOffset;
 };
 
 RWByteAddressBuffer Q : register(u0);
@@ -99,7 +100,8 @@ uint key_limit()
 [numthreads(256, 1, 1)]
 void main(uint3 groupId : SV_GroupID, uint tid : SV_GroupIndex)
 {
-    uint q0 = groupId.x * BQ;
+    // A dispatch may cover a range of the queries only, to keep it short.
+    uint q0 = queryOffset + groupId.x * BQ;
     uint head = groupId.y;
     uint kvHead = head / group;
     uint limit = key_limit();

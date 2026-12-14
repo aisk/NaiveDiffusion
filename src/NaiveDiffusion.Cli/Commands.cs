@@ -32,6 +32,8 @@ internal static class Commands
             (device, _) => AttentionProbe.Run(device!)),
         new Command("kernelprobe", "kernelprobe", Array.Empty<string>(), Array.Empty<string>(), true,
             (device, _) => KernelProbe.Run(device!)),
+        new Command("benchmark", "benchmark", Array.Empty<string>(), Array.Empty<string>(), true,
+            (device, _) => BenchmarkCommand.Run(device!)),
         // The text towers run on the CPU, so encode has no device to open.
         new Command("encode",
             "encode <prompt> [--dump file] [--dump-hidden file] [--clip-skip n] " +

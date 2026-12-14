@@ -2,7 +2,7 @@
 
 <img src="assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
 
-Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. On cards with shader model 6.4 and 16-bit math the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast.
+Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. Where a short benchmark finds them faster than DirectML the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast on a Radeon RX 6800. The benchmark takes a couple of seconds the first time and is kept per adapter and driver.
 
 It runs four families of models.
 

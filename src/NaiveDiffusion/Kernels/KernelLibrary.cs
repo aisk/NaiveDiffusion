@@ -33,6 +33,15 @@ internal sealed class KernelLibrary : IDisposable
     /// 32 lanes, which the norms' reductions are laid out for.</summary>
     public bool Supported { get; }
 
+    /// <summary>How fast this device runs the products and the attention,
+    /// once <see cref="BackendBenchmark"/> has measured it: what a dispatch's
+    /// time is estimated from, to keep each submission short. Until then
+    /// nothing is split.</summary>
+    public KernelRates? Rates { get; set; }
+
+    /// <summary>What <see cref="BackendBenchmark"/> measured on this device.</summary>
+    public BackendTimings? Timings { get; set; }
+
     public KernelLibrary(DmlDevice device)
     {
         _device = device;

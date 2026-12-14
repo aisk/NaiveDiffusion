@@ -22,6 +22,7 @@ public static class KernelProbe
         ok &= CheckGemms(ops);
         ok &= CheckAttention(ops);
         ok &= CheckNorms(ops);
+        ok &= CheckSplit(ops);
         if (Environment.GetEnvironmentVariable("ND_PROBE_QUICK") is null)
         {
             TimeGemms(ops);
@@ -51,8 +52,49 @@ public static class KernelProbe
         return Math.Sqrt(error / Math.Max(norm, 1e-30));
     }
 
+    /// <summary>Each output of the checks, by name, while they run whole;
+    /// compared bit for bit when they run again cut into parts.</summary>
+    private static readonly Dictionary<string, float[]> Whole = new();
+    private static bool _split;
+    private static int _differing;
+
+    /// <summary>The products and attentions again, as on a device slow
+    /// enough that every dispatch is cut into parts of one tile with a
+    /// submission between them: the bits must not change.</summary>
+    private static bool CheckSplit(KernelOps ops)
+    {
+        KernelLibrary library = ops.Device.Kernels;
+        Console.WriteLine("the same, cut into parts:");
+        library.Rates = new KernelRates(1e6, 1e6);
+        _split = true;
+        _differing = 0;
+        try
+        {
+            CheckGemms(ops);
+            CheckAttention(ops);
+        }
+        finally
+        {
+            _split = false;
+            library.Rates = null;
+        }
+        Console.WriteLine($"  {(_differing == 0 ? "ok  " : "FAIL")} cut into parts and submitted apart: " +
+                          $"{_differing} of {Whole.Count} outputs differ from whole");
+        return _differing == 0;
+    }
+
     private static bool Report(string name, float[] actual, double[] expected, double tolerance)
     {
+        if (_split)
+        {
+            if (!Whole[name].AsSpan().SequenceEqual(actual))
+            {
+                _differing++;
+                Console.WriteLine($"  FAIL {name} differs when cut into parts");
+            }
+            return true;
+        }
+        Whole[name] = actual;
         double rms = RelativeRms(actual, expected);
         bool pass = rms <= tolerance && actual.All(float.IsFinite);
         Console.WriteLine($"  {(pass ? "ok  " : "FAIL")} {name}: rel rms {rms:0.0e+0} (limit {tolerance:0.0e+0})");
@@ -81,7 +123,10 @@ public static class KernelProbe
 
     private static bool CheckGemms(KernelOps ops)
     {
-        Console.WriteLine("gemm against the CPU:");
+        if (!_split)
+        {
+            Console.WriteLine("gemm against the CPU:");
+        }
         var random = new Random(3);
         bool ok = true;
         // M crosses the 128 tile and a 16-row edge; N crosses 64 and 128.
@@ -295,7 +340,10 @@ public static class KernelProbe
 
     private static bool CheckAttention(KernelOps ops)
     {
-        Console.WriteLine("attention against the CPU:");
+        if (!_split)
+        {
+            Console.WriteLine("attention against the CPU:");
+        }
         var random = new Random(11);
         bool ok = true;
         const int d = 128;

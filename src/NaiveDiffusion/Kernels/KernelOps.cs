@@ -81,6 +81,37 @@ internal sealed class KernelOps
 
     private static uint Groups(int extent, int tile) => (uint)((extent + tile - 1) / tile);
 
+    /// <summary>How much longer single precision takes than half, rounded up.</summary>
+    private const double SingleCost = 2.0;
+
+    /// <summary>The seconds <paramref name="flops"/> of products (or of
+    /// attention) are estimated to take here; zero while unmeasured.</summary>
+    private double Seconds(double flops, bool attention, bool half)
+    {
+        if (_library.Rates is not KernelRates rates)
+        {
+            return 0;
+        }
+        double rate = attention ? rates.AttentionFlopsPerSecond : rates.GemmFlopsPerSecond;
+        return flops / rate * (half ? 1 : SingleCost);
+    }
+
+    /// <summary>The rows (or queries) of each part a dispatch of
+    /// <paramref name="extent"/> estimated at <paramref name="seconds"/> is
+    /// cut into — a multiple of <paramref name="tile"/> — so that no part
+    /// takes more than half a submission's time.</summary>
+    private int PartSize(int extent, int tile, double seconds)
+    {
+        double limit = _device.KernelSubmitSeconds / 2;
+        if (seconds <= limit)
+        {
+            return extent;
+        }
+        int parts = (int)Math.Ceiling(seconds / limit);
+        int size = (extent + parts - 1) / parts;
+        return Math.Max(tile, (size + tile - 1) / tile * tile);
+    }
+
     /// <summary>y = x · wᵀ over <paramref name="rows"/> rows, the result
     /// stored at the compute precision (<paramref name="half"/>), optionally
     /// through an activation from column <paramref name="actColumn"/> on.</summary>
@@ -185,15 +216,30 @@ internal sealed class KernelOps
         GpuView scales = w.Int8 ? w.Scales : w.Data;
         GpuView g = epilogue == 1 ? gate.Buffer : y;
         GpuView g2 = epilogue == 1 && gate.Added is GpuView added ? added : g;
-        ReadOnlySpan<uint> constants = stackalloc uint[]
+        double seconds = Seconds(2.0 * m * n * k, attention: false, half);
+        int part = PartSize(m, bm, seconds);
+        // Rows are independent, so a product cut into parts of rows gives
+        // the same bits as one dispatch.
+        for (int row0 = 0; row0 < m; row0 += part)
         {
-            (uint)m, (uint)n, (uint)k, (uint)lda, (uint)ldy,
-            (uint)Math.Min(gate.Split, int.MaxValue), (uint)gate.First, (uint)gate.Second,
-            (uint)gate.AddedOffset, (uint)actColumn, (uint)(bias?.Offset ?? 0),
-        };
-        GpuView[] buffers = { x, w.Data, scales, y, g, g2, bias?.Buffer ?? y, activationScales ?? y };
-        _library.Dispatch(kernel, Groups(n, bn), Groups(m, bm), 1, constants, buffers);
-        _device.RecordUavBarrier();
+            int rowsHere = Math.Min(part, m - row0);
+            _device.BeforeKernelWork(seconds * rowsHere / m);
+            int split = gate.Split == int.MaxValue ? int.MaxValue : Math.Max(0, gate.Split - row0);
+            ReadOnlySpan<uint> constants = stackalloc uint[]
+            {
+                (uint)rowsHere, (uint)n, (uint)k, (uint)lda, (uint)ldy,
+                (uint)split, (uint)gate.First, (uint)gate.Second,
+                (uint)gate.AddedOffset, (uint)actColumn, (uint)(bias?.Offset ?? 0),
+            };
+            GpuView[] buffers =
+            {
+                x.From((long)row0 * lda * (qa ? 1 : element)), w.Data, scales,
+                y.From((long)row0 * ldy * outElement), g, g2, bias?.Buffer ?? y,
+                activationScales?.From((long)row0 * (k / 32) * 4) ?? y,
+            };
+            _library.Dispatch(kernel, Groups(n, bn), Groups(rowsHere, bm), 1, constants, buffers);
+            _device.RecordUavBarrier();
+        }
     }
 
     private static (uint X, uint Y) Fold(int groups) =>
@@ -339,14 +385,23 @@ internal sealed class KernelOps
         }
         ComputeKernel kernel = _library.Get("attention.hlsl", defines.ToArray());
         int blockQueries = half ? 64 : 32;
-        uint[] constants =
-        {
-            (uint)queries, (uint)keys, (uint)qStride, (uint)kStride, (uint)vStride, (uint)oStride,
-            (uint)(heads / kvHeads), (uint)(limit?.Index ?? 0), (uint)(limit?.Bias ?? 0),
-            (uint)(gate?.Stride ?? 0), (uint)(gate?.Column ?? 0),
-        };
+        double seconds = Seconds(4.0 * queries * keys * headSize * heads, attention: true, half);
+        int part = PartSize(queries, blockQueries, seconds);
         GpuView[] buffers = { q, k, v, o, limit?.Buffer ?? q, gate?.Buffer ?? q };
-        _library.Dispatch(kernel, Groups(queries, blockQueries), (uint)heads, 1, constants, buffers);
-        _device.RecordUavBarrier();
+        // Each query is computed on its own, so parts of the queries give
+        // the same bits as one dispatch.
+        for (int query0 = 0; query0 < queries; query0 += part)
+        {
+            int queriesHere = Math.Min(part, queries - query0);
+            _device.BeforeKernelWork(seconds * queriesHere / queries);
+            uint[] constants =
+            {
+                (uint)queries, (uint)keys, (uint)qStride, (uint)kStride, (uint)vStride, (uint)oStride,
+                (uint)(heads / kvHeads), (uint)(limit?.Index ?? 0), (uint)(limit?.Bias ?? 0),
+                (uint)(gate?.Stride ?? 0), (uint)(gate?.Column ?? 0), (uint)query0,
+            };
+            _library.Dispatch(kernel, Groups(queriesHere, blockQueries), (uint)heads, 1, constants, buffers);
+            _device.RecordUavBarrier();
+        }
     }
 }

@@ -55,6 +55,14 @@ public sealed unsafe class DmlDevice : IDisposable
 
     public string AdapterName { get; }
 
+    /// <summary>The PCI vendor id of the adapter: 0x1002 AMD, 0x10DE NVIDIA,
+    /// 0x8086 Intel.</summary>
+    public uint VendorId { get; }
+
+    /// <summary>The adapter's vendor and device ids and its driver's
+    /// version: what a measurement of this device stays true for.</summary>
+    public string AdapterKey { get; }
+
     /// <summary>Every video memory reading taken so far. Sampling costs one
     /// cheap DXGI call per submission, so it is always on; a caller that does
     /// not want the history to grow across a long session clears it.</summary>
@@ -243,6 +251,8 @@ public sealed unsafe class DmlDevice : IDisposable
 
         ID3D12Device? device = null;
         string adapterName = "unknown adapter";
+        string adapterKey = "unknown";
+        uint vendorId = 0;
         for (uint i = adapterIndex < 0 ? 0u : (uint)adapterIndex;
              factory.EnumAdapterByGpuPreference(i, GpuPreference.HighPerformance,
                  out IDXGIAdapter1? adapter).Success;
@@ -262,6 +272,13 @@ public sealed unsafe class DmlDevice : IDisposable
                         Vortice.Direct3D.FeatureLevel.Level_11_0, out device).Success)
                 {
                     adapterName = description.Description;
+                    vendorId = description.VendorId;
+                    adapterKey = $"{description.VendorId:x4}:{description.DeviceId:x4}:{description.Revision:x2}";
+                    if (adapter.CheckInterfaceSupport<IDXGIDevice>(out long driver))
+                    {
+                        adapterKey += $" driver {driver >> 48}.{(driver >> 32) & 0xFFFF}." +
+                                      $"{(driver >> 16) & 0xFFFF}.{driver & 0xFFFF}";
+                    }
                     _adapter3 = adapter.QueryInterfaceOrNull<IDXGIAdapter3>();
                     break;
                 }
@@ -278,6 +295,8 @@ public sealed unsafe class DmlDevice : IDisposable
                 ? "no hardware Direct3D 12 device is available"
                 : $"no adapter at index {adapterIndex}");
         AdapterName = adapterName;
+        AdapterKey = adapterKey;
+        VendorId = vendorId;
         // Anything created from here on is released again if a later step
         // throws: a device that fails to open is not one that gets disposed.
         try
@@ -936,6 +955,7 @@ public sealed unsafe class DmlDevice : IDisposable
                 _boundRootSignature = null;
                 _boundPipeline = null;
                 _windowBound = false;
+                _recordedKernelSeconds = 0;
                 throw new OutOfVideoMemoryException(
                     "not enough video memory to make this dispatch resident" +
                     DescribeBudget(), exception);
@@ -963,6 +983,7 @@ public sealed unsafe class DmlDevice : IDisposable
         _boundRootSignature = null;
         _boundPipeline = null;
         _windowBound = false;
+        _recordedKernelSeconds = 0;
     }
 
     // --- Hand-written compute kernels -------------------------------------
@@ -1083,6 +1104,29 @@ public sealed unsafe class DmlDevice : IDisposable
         _boundPipeline = null;
         _windowBound = false;
         _recordingKernels = false;
+        _recordedKernelSeconds = 0;
+    }
+
+    /// <summary>How long one submission of kernels may be estimated to run.
+    /// Windows resets a GPU that does not answer for two seconds, so work
+    /// recorded past this is submitted in parts; a quarter of that leaves
+    /// room for estimates that are off.</summary>
+    internal double KernelSubmitSeconds { get; set; } = 0.5;
+
+    private double _recordedKernelSeconds;
+
+    /// <summary>Account for a dispatch estimated to take
+    /// <paramref name="seconds"/> before it is recorded: what is recorded so
+    /// far is submitted first when the two together would run past
+    /// <see cref="KernelSubmitSeconds"/>. A dispatch is never split here;
+    /// one too long on its own is the caller's to cut into parts.</summary>
+    internal void BeforeKernelWork(double seconds)
+    {
+        if (_recordedKernelSeconds > 0 && _recordedKernelSeconds + seconds > KernelSubmitSeconds)
+        {
+            SubmitKernels("kernels");
+        }
+        _recordedKernelSeconds += seconds;
     }
 
     /// <summary>A buffer of video memory for a model's weights, or of system
