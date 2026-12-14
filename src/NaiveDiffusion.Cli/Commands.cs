@@ -17,13 +17,32 @@ internal static class Commands
     /// <summary>The options every device-opening command takes on top of its own.</summary>
     public static readonly string[] DeviceOptions = { "--adapter", "--memory-log", "--hog" };
 
-    public static readonly IReadOnlyList<Command> All = new[]
+    /// <summary>The commands a user runs.</summary>
+    public static readonly IReadOnlyList<Command> Main = new[]
     {
         new Command("devices", "devices", Array.Empty<string>(), Array.Empty<string>(), false,
             (_, _) => DevicesCommand.Run()),
         new Command("tags", "tags <prompt> [--set name=text ...] [--snippet-dir folder ...]",
             TagsCommand.ValueOptions, Array.Empty<string>(), false,
             (_, line) => TagsCommand.Run(line)),
+        new Command("generate",
+            "generate <prompt> [--negative text] [--size n | --width n --height n] " +
+            "[--steps n] [--seed n] [--count n] [--variation-seed n] [--variation-strength 0..1] " +
+            "[--guidance g] [--sampler euler|euler-a|dpmpp-2m|dpmpp-2m-sde] " +
+            "[--schedule leading|linspace|karras|exponential|ays] [--clip-skip n] [--out file] " +
+            CommandLine.ComponentUsage() + " [--denoiser-vram MiB|auto] [--weights fp16|int8|w8a8] " +
+            "[--compute fp32|fp16] [--backend auto|directml|kernels] [--whole-vae] " +
+            "[--image file --strength 0..1] [--lora file[:weight] ...] [--lora-dir folder ...] " +
+            "[--set name=text ...] [--snippet-dir folder ...] [--step text ...] " +
+            "[--step-seeds same|continue] --checkpoint file",
+            GenerateCommand.ValueOptions, GenerateCommand.FlagOptions, true,
+            (device, line) => GenerateCommand.Run(device!, line)),
+    };
+
+    /// <summary>The checks and dumps for working on the library itself, run
+    /// as <c>debug &lt;command&gt;</c>.</summary>
+    public static readonly IReadOnlyList<Command> Debug = new[]
+    {
         new Command("smoke", "smoke", Array.Empty<string>(), Array.Empty<string>(), true,
             (device, _) => SmokeTest.Run(device!)),
         new Command("quantprobe", "quantprobe", Array.Empty<string>(), Array.Empty<string>(), true,
@@ -56,28 +75,43 @@ internal static class Commands
             CommandLine.ComponentUsage() + " --checkpoint file",
             DenoiseCommand.ValueOptions, Array.Empty<string>(), true,
             (device, line) => DenoiseCommand.Run(device!, line)),
-        new Command("generate",
-            "generate <prompt> [--negative text] [--size n | --width n --height n] " +
-            "[--steps n] [--seed n] [--count n] [--variation-seed n] [--variation-strength 0..1] " +
-            "[--guidance g] [--sampler euler|euler-a|dpmpp-2m|dpmpp-2m-sde] " +
-            "[--schedule leading|linspace|karras|exponential|ays] [--clip-skip n] [--out file] " +
-            CommandLine.ComponentUsage() + " [--denoiser-vram MiB|auto] [--weights fp16|int8|w8a8] " +
-            "[--compute fp32|fp16] [--backend auto|directml|kernels] [--whole-vae] " +
-            "[--image file --strength 0..1] [--lora file[:weight] ...] [--lora-dir folder ...] " +
-            "[--set name=text ...] [--snippet-dir folder ...] [--step text ...] " +
-            "[--step-seeds same|continue] --checkpoint file",
-            GenerateCommand.ValueOptions, GenerateCommand.FlagOptions, true,
-            (device, line) => GenerateCommand.Run(device!, line)),
     };
 
+    public static readonly IReadOnlyList<Command> All = Main.Concat(Debug).ToArray();
+
+    /// <summary>Any command by its name, the debug ones included.</summary>
     public static Command? Find(string name) =>
         All.FirstOrDefault(command => command.Name == name);
 
-    /// <summary>The whole usage text, one command per line.</summary>
+    /// <summary>The command <paramref name="args"/> name, and the arguments
+    /// from its name on, which is what <see cref="CommandLine.Parse"/> reads;
+    /// a debug command is named after <c>debug</c>. Null when there is no such
+    /// command.</summary>
+    public static (Command Command, string[] Args)? Resolve(string[] args)
+    {
+        if (args.Length > 1 && args[0] == "debug")
+        {
+            return Debug.FirstOrDefault(command => command.Name == args[1]) is Command debug
+                ? (debug, args[1..])
+                : null;
+        }
+        return args.Length > 0 && Main.FirstOrDefault(command => command.Name == args[0]) is Command main
+            ? (main, args)
+            : null;
+    }
+
+    /// <summary>The usage text, one command per line.</summary>
     public static string Usage =>
         "commands (those that open a device accept --adapter n (see devices), " +
         "--memory-log file.csv and --hog mib):\n" +
-        string.Join("\n", All.Select(command => "  " + command.Usage));
+        string.Join("\n", Main.Select(command => "  " + command.Usage)) +
+        "\n  debug <command>   checks and dumps for working on the library, see debug";
+
+    /// <summary>The usage text of the debug commands.</summary>
+    public static string DebugUsage =>
+        "debug commands (those that open a device accept --adapter n, " +
+        "--memory-log file.csv and --hog mib):\n" +
+        string.Join("\n", Debug.Select(command => "  debug " + command.Usage));
 
     /// <summary>The options a command's line is parsed against: its own plus
     /// the device ones where it opens a device.</summary>

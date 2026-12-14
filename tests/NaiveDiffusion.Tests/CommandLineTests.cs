@@ -349,4 +349,20 @@ public class CommandLineTests
         Assert.That(Commands.Find("encode")!.OpensDevice, Is.False);
         Assert.That(Commands.Find("nothing"), Is.Null);
     }
+
+    /// <summary>The checks and dumps sit under debug, the rest at the top,
+    /// and neither answers to the other's spelling.</summary>
+    [Test]
+    public void DebugCommandsAreReachedOnlyThroughDebug()
+    {
+        var (smoke, smokeArgs) = Commands.Resolve(new[] { "debug", "smoke", "--adapter", "1" })!.Value;
+        Assert.That(smoke.Name, Is.EqualTo("smoke"));
+        Assert.That(smokeArgs, Is.EqualTo(new[] { "smoke", "--adapter", "1" }));
+        Assert.That(Commands.Resolve(new[] { "generate", "x" })!.Value.Command.Name, Is.EqualTo("generate"));
+        Assert.That(Commands.Resolve(new[] { "smoke" }), Is.Null);
+        Assert.That(Commands.Resolve(new[] { "debug", "generate" }), Is.Null);
+        Assert.That(Commands.Resolve(new[] { "debug" }), Is.Null);
+        Assert.That(Commands.Usage, Does.Not.Contain("kernelprobe"));
+        Assert.That(Commands.DebugUsage, Does.Contain("debug kernelprobe"));
+    }
 }

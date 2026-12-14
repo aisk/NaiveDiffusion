@@ -6,11 +6,19 @@ if (args.Length == 0)
     Console.Error.WriteLine(Commands.Usage);
     return 2;
 }
-Command? command = Commands.Find(args[0]);
-if (command is null)
+if (args is ["debug"])
 {
-    Console.Error.WriteLine($"unknown command: {args[0]}");
-    Console.Error.WriteLine(Commands.Usage);
+    Console.Error.WriteLine(Commands.DebugUsage);
+    return 2;
+}
+if (Commands.Resolve(args) is not (Command command, string[] commandArgs))
+{
+    bool debug = args[0] == "debug";
+    string name = debug ? args[1] : args[0];
+    Console.Error.WriteLine(!debug && Commands.Debug.Any(c => c.Name == name)
+        ? $"{name} is a debug command: debug {name}"
+        : $"unknown {(debug ? "debug " : "")}command: {name}");
+    Console.Error.WriteLine(debug ? Commands.DebugUsage : Commands.Usage);
     return 2;
 }
 
@@ -20,7 +28,7 @@ if (command is null)
 // noticed: nothing is run with a default in place of what was asked for.
 try
 {
-    CommandLine line = CommandLine.Parse(args, Commands.ValueOptionsOf(command),
+    CommandLine line = CommandLine.Parse(commandArgs, Commands.ValueOptionsOf(command),
         command.FlagOptions);
     if (!command.OpensDevice)
     {
