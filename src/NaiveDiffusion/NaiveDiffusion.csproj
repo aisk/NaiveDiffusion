@@ -24,17 +24,16 @@
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
-  <!-- A checkout of Vortice.Windows next to this repository: its main has
-       MultiheadAttention, Gelu, Softmax1, Dequantize, Swish and
-       MeanVarianceNormalization2, which the published 3.8.3 package does not. -->
-  <PropertyGroup>
-    <VorticeRoot Condition="'$(VorticeRoot)' == ''">..\..\..\Vortice.Windows\src\</VorticeRoot>
-  </PropertyGroup>
+  <!-- 3.9.0 is the first release with MultiheadAttention, Gelu, Softmax1,
+       Dequantize, Swish and MeanVarianceNormalization2. The DirectML package's
+       build props copy one DirectML.dll by PlatformTarget, which a library
+       built AnyCPU does not know, so they are left out and the dll is copied
+       below instead. -->
   <ItemGroup>
-    <ProjectReference Include="$(VorticeRoot)Vortice.DirectML\Vortice.DirectML.csproj" />
-    <ProjectReference Include="$(VorticeRoot)Vortice.Direct3D12\Vortice.Direct3D12.csproj" />
-    <ProjectReference Include="$(VorticeRoot)Vortice.DXGI\Vortice.DXGI.csproj" />
-    <ProjectReference Include="$(VorticeRoot)Vortice.Dxc\Vortice.Dxc.csproj" />
+    <PackageReference Include="Vortice.DirectML" Version="3.9.0" ExcludeAssets="build" GeneratePathProperty="true" />
+    <PackageReference Include="Vortice.Direct3D12" Version="3.9.0" />
+    <PackageReference Include="Vortice.DXGI" Version="3.9.0" />
+    <PackageReference Include="Vortice.Dxc" Version="3.9.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -47,17 +46,15 @@
   </ItemGroup>
 
   <!-- One DirectML per architecture, at the output root where the Vortice
-       resolver's fallback loads it. The checkout's own four-architecture
-       runtimes\** Content is dropped by Directory.Build.targets so it does
-       not end up in every output. -->
+       resolver's fallback loads it. -->
   <PropertyGroup>
     <DirectMLArch>x64</DirectMLArch>
     <DirectMLArch Condition="'$(Platform)' == 'ARM64'">arm64</DirectMLArch>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="$(VorticeRoot)Vortice.DirectML\runtimes\win-$(DirectMLArch)\native\DirectML.dll"
+    <Content Include="$(PkgVortice_DirectML)\runtimes\win-$(DirectMLArch)\DirectML.dll"
              Link="DirectML.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
-    <Content Include="$(VorticeRoot)Vortice.DirectML\runtimes\win-$(DirectMLArch)\native\DirectML.Debug.dll"
+    <Content Include="$(PkgVortice_DirectML)\runtimes\win-$(DirectMLArch)\DirectML.Debug.dll"
              Link="DirectML.Debug.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 

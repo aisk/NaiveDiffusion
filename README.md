@@ -123,10 +123,7 @@ On a smaller card the SDXL UNet can keep part of its weights in system memory an
 
 ## Building
 
-Some of the DirectML operators used here are newer than the last [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) release, so for now it builds against a checkout of Vortice's main branch placed next to this repository.
-
 ```
-git clone https://github.com/amerkoleci/Vortice.Windows
 git clone https://github.com/aisk/NaiveDiffusion
 cd NaiveDiffusion
 dotnet build
