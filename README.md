@@ -1,5 +1,7 @@
 # NaiveDiffusion
 
+[![NaiveDiffusion on NuGet](https://img.shields.io/nuget/v/NaiveDiffusion?label=NaiveDiffusion)](https://www.nuget.org/packages/NaiveDiffusion) [![NaiveDiffusion.Cli on NuGet](https://img.shields.io/nuget/v/NaiveDiffusion.Cli?label=NaiveDiffusion.Cli)](https://www.nuget.org/packages/NaiveDiffusion.Cli)
+
 <img src="https://raw.githubusercontent.com/aisk/NaiveDiffusion/master/assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
 
 Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. Where a short benchmark finds them faster than DirectML the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast on a Radeon RX 6800. The benchmark takes a couple of seconds the first time and is kept per adapter and driver.
@@ -13,7 +15,7 @@ It runs four families of models.
 
 There is also image-to-image, LoRA, tiled VAE, int8 weights, and streaming the weights from system memory when they don't fit on the card.
 
-Windows only, .NET 10.
+Windows only, .NET 10. The library is the [NaiveDiffusion](https://www.nuget.org/packages/NaiveDiffusion) package and the command line is the [NaiveDiffusion.Cli](https://www.nuget.org/packages/NaiveDiffusion.Cli) tool.
 
 <br clear="right">
 
