@@ -158,19 +158,21 @@ internal sealed class KernelWeightsBuilder
     public static Segment[] Stack(params HostTensor[] parts) => parts.Select(part => (Segment)part).ToArray();
 
     /// <summary>The gate's and the up projection's rows interleaved in
-    /// blocks of 16, as the SwiGLU epilogue reads them.</summary>
+    /// blocks of <see cref="KernelOps.SwiGluBlock"/>, as the SwiGLU epilogue
+    /// reads them.</summary>
     public static Segment[] InterleaveSwiGlu(HostTensor gate, HostTensor up)
     {
+        const int block = KernelOps.SwiGluBlock;
         int rows = gate.Shape[0];
-        if (rows % 16 != 0 || !up.Shape.SequenceEqual(gate.Shape))
+        if (rows % block != 0 || !up.Shape.SequenceEqual(gate.Shape))
         {
-            throw new ArgumentException("the gate and up projections must match and have rows in sixteens");
+            throw new ArgumentException($"the gate and up projections must match and have rows in {block}s");
         }
-        var segments = new Segment[rows / 8];
-        for (int block = 0; block < rows / 16; block++)
+        var segments = new Segment[rows / block * 2];
+        for (int b = 0; b < rows / block; b++)
         {
-            segments[2 * block] = new Segment(gate, block * 16, 16);
-            segments[2 * block + 1] = new Segment(up, block * 16, 16);
+            segments[2 * b] = new Segment(gate, b * block, block);
+            segments[2 * b + 1] = new Segment(up, b * block, block);
         }
         return segments;
     }

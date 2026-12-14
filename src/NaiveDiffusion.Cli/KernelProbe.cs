@@ -261,22 +261,26 @@ public static class KernelProbe
                 }
 
                 {
-                    using DeviceTensor dy = ops.Allocate(outType, m, n / 2);
-                    ops.SwiGlu(GpuView.Of(dx), m, k, weight, GpuView.Of(dy), n / 2, half);
+                    // The first 128 rows of the weight: a block of 64 gate
+                    // rows, then 64 up rows.
+                    const int rows = 2 * KernelOps.SwiGluBlock, outputs = rows / 2;
+                    var gateUp = new KernelWeight(GpuView.Of(dw).Slice(0, (ulong)(rows * k * (int8 ? 1 : 2))),
+                        ds is null ? default : GpuView.Of(ds).Slice(0, (ulong)(rows * (k / 32) * 2)), int8, rows, k);
+                    using DeviceTensor dy = ops.Allocate(outType, m, outputs);
+                    ops.SwiGlu(GpuView.Of(dx), m, k, gateUp, GpuView.Of(dy), outputs, half);
                     ops.Device.SubmitKernels("probe");
-                    double[] expected = new double[m * n / 2];
+                    double[] expected = new double[m * outputs];
                     for (int r = 0; r < m; r++)
                     {
-                        for (int o = 0; o < n / 2; o++)
+                        for (int o = 0; o < outputs; o++)
                         {
-                            int gateRow = o / 16 * 32 + o % 16;
-                            double g = product[r * n + gateRow], u = product[r * n + gateRow + 16];
+                            double g = product[r * n + o], u = product[r * n + o + outputs];
                             if (half)
                             {
                                 g = (float)(Half)g;
                                 u = (float)(Half)u;
                             }
-                            expected[r * n / 2 + o] = g / (1 + Math.Exp(-g)) * u;
+                            expected[r * outputs + o] = g / (1 + Math.Exp(-g)) * u;
                         }
                     }
                     ok &= Report($"{label} swiglu", dy.Download().ToFloats(), expected, 2 * tolerance);

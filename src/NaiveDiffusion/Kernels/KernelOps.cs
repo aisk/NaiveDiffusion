@@ -79,6 +79,10 @@ internal sealed class KernelOps
         }
     }
 
+    /// <summary>The rows of gate, then of up, that a SwiGLU weight
+    /// alternates: half the tile's 128 columns, which one thread pairs.</summary>
+    public const int SwiGluBlock = 64;
+
     private static uint Groups(int extent, int tile) => (uint)((extent + tile - 1) / tile);
 
     /// <summary>How much longer single precision takes than half, rounded up.</summary>
@@ -125,7 +129,7 @@ internal sealed class KernelOps
         Gemm(x, rows, lda, w, y, ldy, half, epilogue: 1, Activation.None, 0, gate, null);
 
     /// <summary>y [rows, w.Rows/2] = silu(gate) · up, w's rows interleaved
-    /// in blocks of 16 (<see cref="KernelWeightsBuilder.InterleaveSwiGlu"/>).</summary>
+    /// in blocks of <see cref="SwiGluBlock"/> (<see cref="KernelWeightsBuilder.InterleaveSwiGlu"/>).</summary>
     public void SwiGlu(GpuView x, int rows, int lda, KernelWeight w, GpuView y, int ldy, bool half) =>
         Gemm(x, rows, lda, w, y, ldy, half, epilogue: 2, Activation.None, 0, default, null);
 
@@ -178,9 +182,9 @@ internal sealed class KernelOps
         int outColumns = epilogue == 2 ? n / 2 : n;
         int outElement = epilogue == 1 ? 4 : element;
         Require(y, (ulong)(((long)(m - 1) * ldy + outColumns) * outElement), "y");
-        if (epilogue == 2 && n % 32 != 0)
+        if (epilogue == 2 && n % (2 * SwiGluBlock) != 0)
         {
-            throw new ArgumentException("a SwiGLU product needs a multiple of 32 rows");
+            throw new ArgumentException($"a SwiGLU product needs a multiple of {2 * SwiGluBlock} rows");
         }
 
         // The large tile while it still gives the 60 compute units of the
@@ -189,7 +193,8 @@ internal sealed class KernelOps
         if ((long)Groups(m, 128) * Groups(n, 128) < 120)
         {
             bm = m <= 64 ? (m <= 16 ? 16 : 64) : 128;
-            bn = 64;
+            // SwiGLU pairs columns across the whole 128.
+            bn = epilogue == 2 ? 128 : 64;
         }
         var defines = new List<(string, object)>
         {

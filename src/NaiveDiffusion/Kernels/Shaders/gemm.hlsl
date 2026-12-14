@@ -12,8 +12,8 @@
 //         1: Y (fp32) += gate[n] * acc, gate = G[g0 + n] for rows below
 //            split and G[g1 + n] from there on, plus G2[g2 + n] if GADD;
 //            acc rounded to the compute precision first;
-//         2: SwiGLU over W's rows interleaved in blocks of 16 (gate block,
-//            up block, ...): Y [M, N/2] = silu(gate) * up.
+//         2: SwiGLU over W's rows interleaved in blocks of 64 (gate block,
+//            up block, ...): Y [M, N/2] = silu(gate) * up. BN 128.
 //   QA    1 (with QW and HALF): X int8 [M, K] with an fp32 scale per 32
 //         columns of a row (XS [M, K/32], from quantize.hlsl), products on
 //         dot4add_i8packed, each run of 32 scaled by both scales; lda = K.
@@ -65,6 +65,24 @@ RWByteAddressBuffer XS : register(u7);
 #define BK 32
 #define TM (BM / 16)
 #define TN (BN / 16)
+// At half precision a thread's rows (columns) of the tile come in groups of
+// up to four consecutive ones, 64 apart: tile reads of four values at once,
+// and no two lanes of a row of threads on the same bank. Single precision
+// is faster with them 16 apart one by one. Either way a thread's column j
+// and j + TN/2 are 64 apart, which SwiGLU pairs.
+#if HALF
+#define GM (TM < 4 ? TM : 4)
+#define GN (TN < 4 ? TN : 4)
+#else
+#define GM 1
+#define GN 1
+#endif
+#define ROW(i) (((i) / GM) * (16u * GM) + ty * GM + (i) % GM)
+#define COL(j) (((j) / GN) * (16u * GN) + tx * GN + (j) % GN)
+
+#if EPI == 2 && BN != 128
+#error SwiGLU pairs columns 64 apart within the tile: BN 128
+#endif
 
 #if QA
 // k-major, a dword holding four consecutive k of one row; one run of 32
@@ -116,8 +134,17 @@ float activate(float v)
 [numthreads(256, 1, 1)]
 void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
 {
+#if HALF
+    // A wave of 32 is 8 threads across and 4 down: fewer distinct tile
+    // values per read than 16 across and 2 down. Eight waves, 2 by 4.
+    uint lane = gi % 32u;
+    uint wave = gi / 32u;
+    uint tx = (wave % 2u) * 8u + lane % 8u;
+    uint ty = (wave / 2u) * 4u + lane / 8u;
+#else
     uint tx = gi % 16u;
     uint ty = gi / 16u;
+#endif
     uint n0 = group.x * BN;
     uint m0 = group.y * BM;
 
@@ -296,11 +323,11 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
                 uint b[TN];
                 [unroll] for (uint i1 = 0; i1 < TM; i1++)
                 {
-                    a[i1] = Xs[kk][ty + 16u * i1];
+                    a[i1] = Xs[kk][ROW(i1)];
                 }
                 [unroll] for (uint j1 = 0; j1 < TN; j1++)
                 {
-                    b[j1] = Ws[kk][tx + 16u * j1];
+                    b[j1] = Ws[kk][COL(j1)];
                 }
                 [unroll] for (uint i2 = 0; i2 < TM; i2++)
                 {
@@ -312,10 +339,10 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
             }
             [unroll] for (uint i4 = 0; i4 < TM; i4++)
             {
-                float xs = XSs[ty + 16u * i4];
+                float xs = XSs[ROW(i4)];
                 [unroll] for (uint j4 = 0; j4 < TN; j4++)
                 {
-                    acc[i4][j4] = mad((float)iacc[i4][j4], xs * WSs[tx + 16u * j4], acc[i4][j4]);
+                    acc[i4][j4] = mad((float)iacc[i4][j4], xs * WSs[COL(j4)], acc[i4][j4]);
                 }
             }
         }
@@ -326,11 +353,11 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
             half2 b[TN];
             [unroll] for (uint i1 = 0; i1 < TM; i1++)
             {
-                a[i1] = Xs[kk][ty + 16u * i1];
+                a[i1] = Xs[kk][ROW(i1)];
             }
             [unroll] for (uint j1 = 0; j1 < TN; j1++)
             {
-                b[j1] = Ws[kk][tx + 16u * j1];
+                b[j1] = Ws[kk][COL(j1)];
             }
             [unroll] for (uint i2 = 0; i2 < TM; i2++)
             {
@@ -347,11 +374,11 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
             float b[TN];
             [unroll] for (uint i1 = 0; i1 < TM; i1++)
             {
-                a[i1] = Xs[kk][ty + 16u * i1];
+                a[i1] = Xs[kk][ROW(i1)];
             }
             [unroll] for (uint j1 = 0; j1 < TN; j1++)
             {
-                b[j1] = Ws[kk][tx + 16u * j1];
+                b[j1] = Ws[kk][COL(j1)];
             }
             [unroll] for (uint i2 = 0; i2 < TM; i2++)
             {
@@ -367,32 +394,33 @@ void main(uint3 group : SV_GroupID, uint gi : SV_GroupIndex)
     // The epilogue.
     [unroll] for (uint i = 0; i < TM; i++)
     {
-        uint m = m0 + ty + 16u * i;
+        uint m = m0 + ROW(i);
         if (m >= M)
         {
             continue;
         }
 #if EPI == 2
-        [unroll] for (uint j = 0; j < TN; j += 2)
+        // Columns 0..63 of the tile are a block of gate rows, 64..127 the
+        // matching up rows.
+        [unroll] for (uint j = 0; j < TN / 2; j++)
         {
-            uint n = n0 + tx + 16u * j;
-            if (n >= N)
+            if (n0 + COL(j) >= N)
             {
                 continue;
             }
-            uint o = n0 / 2u + tx + 16u * (j / 2u);
+            uint o = n0 / 2u + COL(j);
 #if HALF
             float g = round_half(acc[i][j]);
-            float u = round_half(acc[i][j + 1]);
+            float u = round_half(acc[i][j + TN / 2]);
             Y.Store<half>((m * ldy + o) * 2u, to_half(silu(g) * u));
 #else
-            Y.Store((m * ldy + o) * 4u, asuint(silu(acc[i][j]) * acc[i][j + 1]));
+            Y.Store((m * ldy + o) * 4u, asuint(silu(acc[i][j]) * acc[i][j + TN / 2]));
 #endif
         }
 #else
         [unroll] for (uint j = 0; j < TN; j++)
         {
-            uint n = n0 + tx + 16u * j;
+            uint n = n0 + COL(j);
             if (n >= N)
             {
                 continue;
