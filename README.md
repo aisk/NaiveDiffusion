@@ -1,8 +1,8 @@
-# NaiveDiffusion
+# DirectDiffusion
 
-[![NaiveDiffusion on NuGet](https://img.shields.io/nuget/v/NaiveDiffusion?label=NaiveDiffusion)](https://www.nuget.org/packages/NaiveDiffusion) [![NaiveDiffusion.Cli on NuGet](https://img.shields.io/nuget/v/NaiveDiffusion.Cli?label=NaiveDiffusion.Cli)](https://www.nuget.org/packages/NaiveDiffusion.Cli)
+[![DirectDiffusion on NuGet](https://img.shields.io/nuget/v/DirectDiffusion?label=DirectDiffusion)](https://www.nuget.org/packages/DirectDiffusion) [![DirectDiffusion.Cli on NuGet](https://img.shields.io/nuget/v/DirectDiffusion.Cli?label=DirectDiffusion.Cli)](https://www.nuget.org/packages/DirectDiffusion.Cli)
 
-<img src="https://raw.githubusercontent.com/aisk/NaiveDiffusion/master/assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
+<img src="https://raw.githubusercontent.com/aisk/DirectDiffusion/master/assets/example.png" align="right" width="280" alt="A picture made with Qwen-Image 2.1">
 
 Text-to-image on DirectML, written in C#. No Python and no ONNX. It reads the `.safetensors` files ComfyUI and A1111 use, builds the DirectML graphs itself and runs them on whatever GPU Direct3D 12 can see. Where a short benchmark finds them faster than DirectML the transformer blocks run on hand-written HLSL compute shaders instead, about 1.8 times as fast on a Radeon RX 6800. The benchmark takes a couple of seconds the first time and is kept per adapter and driver.
 
@@ -15,23 +15,23 @@ It runs four families of models.
 
 There is also image-to-image, LoRA, tiled VAE, int8 weights, and streaming the weights from system memory when they don't fit on the card.
 
-Windows only, .NET 10. The library is the [NaiveDiffusion](https://www.nuget.org/packages/NaiveDiffusion) package and the command line is the [NaiveDiffusion.Cli](https://www.nuget.org/packages/NaiveDiffusion.Cli) tool.
+Windows only, .NET 10. The library is the [DirectDiffusion](https://www.nuget.org/packages/DirectDiffusion) package and the command line is the [DirectDiffusion.Cli](https://www.nuget.org/packages/DirectDiffusion.Cli) tool.
 
 <br clear="right">
 
 ## Usage
 
 ```
-dotnet add package NaiveDiffusion
+dotnet add package DirectDiffusion
 ```
 
 The picture above came out of this, with Qwen-Image 2.1.
 
 ```csharp
-using NaiveDiffusion.Dml;
-using NaiveDiffusion.Models;
-using NaiveDiffusion.Pipeline;
-using NaiveDiffusion.Sampling;
+using DirectDiffusion.Dml;
+using DirectDiffusion.Models;
+using DirectDiffusion.Pipeline;
+using DirectDiffusion.Sampling;
 
 using var device = new DmlDevice();
 
@@ -88,13 +88,13 @@ Loras = new[] { new LoraSpec("turbo8_lora.safetensors", 1f) },
 ## Command line
 
 ```
-dotnet tool install -g NaiveDiffusion.Cli
-naivediffusion devices
-naivediffusion generate "1girl, hatsune miku" --size 1024 --steps 20 --seed 1 --checkpoint model.safetensors
-naivediffusion generate "1girl, hatsune miku" --lora style.safetensors:0.8 --checkpoint model.safetensors
+dotnet tool install -g DirectDiffusion.Cli
+ddiffusion devices
+ddiffusion generate "1girl, hatsune miku" --size 1024 --steps 20 --seed 1 --checkpoint model.safetensors
+ddiffusion generate "1girl, hatsune miku" --lora style.safetensors:0.8 --checkpoint model.safetensors
 ```
 
-Run it without arguments for the full list of commands. The checks and dumps for working on the library itself are under `naivediffusion debug`, and `naivediffusion debug smoke` checks the graph layers against a CPU reference without a model. The tool is x64 only for now.
+Run it without arguments for the full list of commands. The checks and dumps for working on the library itself are under `ddiffusion debug`, and `ddiffusion debug smoke` checks the graph layers against a CPU reference without a model. The tool is x64 only for now.
 
 ## Performance
 
@@ -130,13 +130,13 @@ On a smaller card the SDXL UNet can keep part of its weights in system memory an
 ## Building
 
 ```
-git clone https://github.com/aisk/NaiveDiffusion
-cd NaiveDiffusion
+git clone https://github.com/aisk/DirectDiffusion
+cd DirectDiffusion
 dotnet build
 dotnet test
 ```
 
-The tests don't touch the GPU. From a checkout the command line runs as `dotnet run -c Release --project src/NaiveDiffusion.Cli -- generate ...`.
+The tests don't touch the GPU. From a checkout the command line runs as `dotnet run -c Release --project src/DirectDiffusion.Cli -- generate ...`.
 
 ## License
 

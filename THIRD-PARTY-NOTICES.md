@@ -1,10 +1,10 @@
 # Third-party notices
 
-NaiveDiffusion embeds tokenizer data from other projects. Their licenses are listed here.
+DirectDiffusion embeds tokenizer data from other projects. Their licenses are listed here.
 
 ## CLIP tokenizer
 
-`src/NaiveDiffusion/Assets/ClipTokenizer` is the BPE vocabulary and merge table of [OpenAI CLIP](https://github.com/openai/CLIP), under the MIT license.
+`src/DirectDiffusion/Assets/ClipTokenizer` is the BPE vocabulary and merge table of [OpenAI CLIP](https://github.com/openai/CLIP), under the MIT license.
 
 ```
 Copyright (c) 2021 OpenAI
@@ -30,10 +30,10 @@ SOFTWARE.
 
 ## Qwen tokenizer
 
-`src/NaiveDiffusion/Assets/Qwen2Tokenizer` is the vocabulary and merge table of the [Qwen](https://github.com/QwenLM/Qwen3) tokenizer by Alibaba Cloud, under the Apache License 2.0. The system prompt in `QwenImagePrompt.cs` comes from [Qwen-Image](https://github.com/QwenLM/Qwen-Image), under the same license.
+`src/DirectDiffusion/Assets/Qwen2Tokenizer` is the vocabulary and merge table of the [Qwen](https://github.com/QwenLM/Qwen3) tokenizer by Alibaba Cloud, under the Apache License 2.0. The system prompt in `QwenImagePrompt.cs` comes from [Qwen-Image](https://github.com/QwenLM/Qwen-Image), under the same license.
 
 ## T5 tokenizer
 
-`src/NaiveDiffusion/Assets/T5Tokenizer` is the tokenizer of [T5](https://github.com/google-research/text-to-text-transfer-transformer) by Google, under the Apache License 2.0.
+`src/DirectDiffusion/Assets/T5Tokenizer` is the tokenizer of [T5](https://github.com/google-research/text-to-text-transfer-transformer) by Google, under the Apache License 2.0.
 
 The text of the Apache License 2.0 is in [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt).

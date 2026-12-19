@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DirectDiffusion/DirectDiffusion.csproj" />
+    <Project Path="src/DirectDiffusion.Cli/DirectDiffusion.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DirectDiffusion.Tests/DirectDiffusion.Tests.csproj" />
+  </Folder>
+</Solution>
